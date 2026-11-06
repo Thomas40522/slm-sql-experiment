@@ -1,0 +1,305 @@
+import json
+import re
+from pathlib import Path
+
+import torch
+from transformers import (
+    AutoModelForCausalLM,
+    AutoTokenizer,
+    GenerationConfig,
+)
+
+
+# ---------- Settings ----------
+
+MODEL_NAME = "cycloneboy/SLM-SQL-0.5B"
+MAX_NEW_TOKENS = 1024
+OUTPUT_PATH = Path(__file__).parent / "outputs" / "prediction.json"
+
+# A small built-in example lets us test without downloading BIRD yet.
+EXAMPLE = {
+    "schema": """
+CREATE TABLE students (
+    student_id INTEGER PRIMARY KEY,
+    name TEXT,
+    age INTEGER
+);
+""".strip(),
+    "question": "What are the names of students older than 20?",
+    "evidence": "",
+}
+
+
+# ---------- Load the model ----------
+
+def load_model():
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    if device == "cuda":
+        dtype = (
+            torch.bfloat16
+            if torch.cuda.is_bf16_supported()
+            else torch.float16
+        )
+    else:
+        dtype = torch.float32
+
+    print(f"Loading {MODEL_NAME} on {device}...")
+
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+    tokenizer.padding_side = "left"
+
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token = tokenizer.eos_token
+
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_NAME,
+        dtype=dtype,
+        attn_implementation="sdpa",
+    )
+    model.to(device)
+    model.eval()
+
+    return model, tokenizer
+
+
+# ---------- Prepare the prompt ----------
+
+def build_prompt(example):
+    return f"""Write a SQLite query that answers the question.
+
+Database schema:
+{example["schema"]}
+
+Additional evidence:
+{example.get("evidence") or "None"}
+
+Question:
+{example["question"]}
+
+You may reason inside <think>...</think>.
+Put your final SQL query inside <answer>...</answer>.
+"""
+
+
+# ---------- Generate responses ----------
+
+def generate_responses(
+    model,
+    tokenizer,
+    prompts,
+    *,
+    do_sample=False,
+    temperature=0.7,
+    top_p=0.95,
+    seed=None,
+):
+    """Generate one response for each prompt in a batch."""
+    if not prompts:
+        return []
+
+    if seed is not None:
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
+
+    tokenizer.padding_side = "left"
+
+    # Render each chat independently, then pad the rendered prompts together.
+    rendered_prompts = [
+        tokenizer.apply_chat_template(
+            [{"role": "user", "content": prompt}],
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+        for prompt in prompts
+    ]
+
+    inputs = tokenizer(
+        rendered_prompts,
+        padding=True,
+        truncation=False,
+        add_special_tokens=False,
+        return_tensors="pt",
+    ).to(model.device)
+
+    # All output sequences begin after this padded input width.
+    input_width = inputs["input_ids"].shape[1]
+    context_limit = model.config.max_position_embeddings
+
+    if input_width + MAX_NEW_TOKENS > context_limit:
+        raise ValueError(
+            f"Context overflow: {input_width} + {MAX_NEW_TOKENS} "
+            f"> {context_limit}. No prompt was truncated."
+        )
+
+    eos_ids = model.generation_config.eos_token_id
+    if eos_ids is None:
+        eos_ids = tokenizer.eos_token_id
+
+    config = GenerationConfig(
+        do_sample=do_sample,
+        temperature=temperature if do_sample else 1.0,
+        top_p=top_p if do_sample else 1.0,
+        num_beams=1,
+        max_new_tokens=MAX_NEW_TOKENS,
+        eos_token_id=eos_ids,
+        pad_token_id=tokenizer.pad_token_id,
+        use_cache=True,
+    )
+
+    with torch.inference_mode():
+        outputs = model.generate(
+            **inputs,
+            generation_config=config,
+        )
+
+    generated_rows = outputs[:, input_width:].cpu().tolist()
+
+    if eos_ids is None:
+        eos_set = set()
+    elif isinstance(eos_ids, int):
+        eos_set = {eos_ids}
+    else:
+        eos_set = set(eos_ids)
+
+    results = []
+
+    for tokens in generated_rows:
+        # Finished rows are padded while longer rows continue generating.
+        # Stop at the first EOS so padding doesn't affect diagnostics.
+        eos_position = next(
+            (index for index, token in enumerate(tokens) if token in eos_set),
+            None,
+        )
+
+        if eos_position is not None:
+            tokens = tokens[:eos_position + 1]
+
+        response = tokenizer.decode(
+            tokens,
+            skip_special_tokens=True,
+        )
+
+        hit_token_limit = (
+            eos_position is None
+            and len(tokens) >= MAX_NEW_TOKENS
+        )
+
+        results.append((response, hit_token_limit))
+
+    return results
+
+
+def generate_response(
+    model,
+    tokenizer,
+    prompt,
+    *,
+    do_sample=False,
+    temperature=0.7,
+    top_p=0.95,
+    seed=None,
+):
+    """Compatibility wrapper for one prompt."""
+    return generate_responses(
+        model,
+        tokenizer,
+        [prompt],
+        do_sample=do_sample,
+        temperature=temperature,
+        top_p=top_p,
+        seed=seed,
+    )[0]
+
+
+# ---------- Extract the final SQL ----------
+
+def extract_sql(response):
+    """Return the final SQL candidate from a model response, if found."""
+    text = response.strip()
+
+    # An unfinished reasoning section may contain an incomplete query.
+    if "<think>" in text.lower() and "</think>" not in text.lower():
+        return None
+
+    # Prefer the content of the last <answer> block, if present.
+    answers = re.findall(
+        r"<answer>(.*?)</answer>",
+        text,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    if answers:
+        text = answers[-1].strip()
+
+    # Collect SQL-looking fenced blocks. Use the last one because some
+    # responses repeat the final query after explaining it.
+    blocks = re.findall(
+        r"```(?:sql|sqlite)?\s*(.*?)```",
+        text,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    sql_blocks = [
+        block.strip()
+        for block in blocks
+        if re.match(r"^(SELECT|WITH)\b", block.strip(), flags=re.IGNORECASE)
+    ]
+    if sql_blocks:
+        return sql_blocks[-1]
+
+    # Fallback for a response containing bare SQL instead of a code block.
+    candidates = re.findall(
+        r"(?im)^\s*((?:SELECT|WITH)\b.*)",
+        text,
+    )
+    if candidates:
+        return candidates[-1].strip()
+
+    return None
+
+
+# ---------- Run the example ----------
+
+def main():
+    model, tokenizer = load_model()
+    prompt = build_prompt(EXAMPLE)
+
+    print("\nGenerating...")
+    response, hit_token_limit = generate_response(
+        model, tokenizer, prompt
+    )
+    sql = extract_sql(response)
+
+    print("\nFull model response:")
+    print(response)
+
+    print("\nExtracted SQL:")
+    print(sql if sql is not None else "Could not extract SQL; inspect the response.")
+
+    if hit_token_limit:
+        print("\nWarning: generation reached MAX_NEW_TOKENS.")
+
+    result = {
+        "model": MODEL_NAME,
+        "example": EXAMPLE,
+        "prompt": prompt,
+        "raw_response": response,
+        "sql": sql,
+        "hit_token_limit": hit_token_limit,
+        "generation_settings": {
+            "do_sample": False,
+            "max_new_tokens": MAX_NEW_TOKENS,
+        },
+    }
+
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT_PATH.write_text(
+        json.dumps(result, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    print(f"\nSaved to {OUTPUT_PATH}")
+
+
+if __name__ == "__main__":
+    main()
