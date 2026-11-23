@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from run_model import extract_sql
+from generate.run_model import extract_sql
 
 source = Path("outputs/bird_dev_full.jsonl")
 destination = Path("outputs/bird_dev_full_reparsed.jsonl")

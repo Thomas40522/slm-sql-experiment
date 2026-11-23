@@ -1,4 +1,4 @@
-python inspect_sql_error.py \
-  --predictions outputs/bird_dev_full_reparsed.jsonl \
-  --evaluation outputs/evaluation_full_reparsed.json \
-  --output outputs/incorrect_sql_report.html
+python utils/inspect_sql_error.py \
+  --predictions outputs/codellama7b/bird_dev_full.jsonl \
+  --evaluation outputs/codellama7b/evaluation_full.json \
+  --output incorrect_sql_report.html

@@ -2,4 +2,5 @@
 /outputs
 /__pycache__
 /dev_databases
+generate/__pycache__
 /slurm/logs

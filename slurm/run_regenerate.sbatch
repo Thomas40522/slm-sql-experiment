@@ -1,10 +1,10 @@
 #!/bin/bash
 
-#SBATCH --job-name=slm
-#SBATCH --gres=gpu:H100:1
+#SBATCH --job-name=codellama
+#SBATCH --gres=gpu:H200:1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=16G
+#SBATCH --mem=64G
 #SBATCH --time=02:00:00
 #SBATCH --output=slurm/logs/%x-%j.out
 #SBATCH --error=slurm/logs/%x-%j.err
@@ -13,9 +13,9 @@ module load anaconda3
 source ~/.bashrc
 conda activate sql_dev
 
-python regenerate.py \
+python -u -m generate.run_regenerate \
   --mode fresh \
-  --predictions outputs/bird_dev_full_reparsed.jsonl \
-  --evaluation outputs/evaluation_full_reparsed.json \
-  --batch-size 8 \
-  --output outputs/bird_dev_full_fresh.jsonl
+  --predictions outputs/codellama7b/bird_dev_full.jsonl \
+  --evaluation outputs/codellama7b/evaluation_full.json \
+  --batch-size 16 \
+  --output outputs/codellama7b/bird_dev_full_fresh.jsonl
