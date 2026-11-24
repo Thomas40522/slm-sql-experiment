@@ -16,4 +16,4 @@ conda activate sql_dev
 python -u -m generate.run_bird \
   --limit 0 \
   --batch-size 16 \
-  --output outputs/codellama7b/bird_dev_full.jsonl
+  --output outputs/experiment1/bird_dev_full.jsonl

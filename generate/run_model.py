@@ -12,7 +12,7 @@ from transformers import (
 
 # ---------- Settings ----------
 
-MODEL_NAME = "codellama/CodeLlama-7b-Instruct-hf"
+MODEL_NAME = "cycloneboy/SLM-SQL-0.5B"
 MAX_NEW_TOKENS = 1024
 OUTPUT_PATH = Path(__file__).parent / "outputs" / "prediction.json"
 

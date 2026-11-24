@@ -15,7 +15,14 @@ conda activate sql_dev
 
 python -u -m generate.run_regenerate \
   --mode fresh \
-  --predictions outputs/codellama7b/bird_dev_full.jsonl \
-  --evaluation outputs/codellama7b/evaluation_full.json \
+  --predictions outputs/experiment1/bird_dev_full.jsonl \
+  --evaluation outputs/experiment1/evaluation_full.json \
   --batch-size 16 \
-  --output outputs/codellama7b/bird_dev_full_fresh.jsonl
+  --output outputs/experiment1/bird_dev_full_fresh.jsonl
+
+  python -u -m generate.run_regenerate \
+  --mode repair \
+  --predictions outputs/experiment1/bird_dev_full.jsonl \
+  --evaluation outputs/experiment1/evaluation_full.json \
+  --batch-size 16 \
+  --output outputs/experiment1/bird_dev_full_repair.jsonl
