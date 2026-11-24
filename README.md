@@ -18,7 +18,17 @@ make sure you also configure the huggingface token in the environment
 ## Download Data
 
 ```
-python download_bird.py
+python utils/download_bird.py
+
+curl -L --fail --retry 3 -C - \
+  "https://bird-bench.oss-cn-beijing.aliyuncs.com/dev.zip" \
+  -o data/bird/dev.zip
+
+unzip -q data/bird/dev.zip -d data/bird/
+
+rm -rf data/bird/dev.zip
+
+unzip data/bird/dev_20240627/dev_databases.zip
 ```
 
 ## Run Experiment
