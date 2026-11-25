@@ -14,6 +14,12 @@ from generate.run_model import (
     load_model,
     generate_responses,
 )
+from generate.oracle_prompt import (
+    PROMPT_VERSION as ORACLE_PROMPT_VERSION,
+    format_execution,
+    make_oracle_repair_prompt,
+    run_preview,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -218,8 +224,28 @@ def main():
     )
     parser.add_argument(
         "--mode",
-        choices=["fresh", "repair"],
+        choices=["fresh", "repair", "oracle_repair"],
         required=True,
+        help=(
+            "oracle_repair: only incorrect queries get a second call, told they "
+            "are incorrect; correct queries are passed through unchanged."
+        ),
+    )
+    parser.add_argument(
+        "--model",
+        default=MODEL_NAME,
+        help="Hugging Face model ID or local checkpoint (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--db-root",
+        type=Path,
+        help="Database folder. Required for oracle_repair (execution preview).",
+    )
+    parser.add_argument(
+        "--preview-timeout",
+        type=float,
+        default=30.0,
+        help="Seconds allowed when re-running a wrong query for its preview.",
     )
     parser.add_argument("--predictions", type=Path, required=True)
     parser.add_argument("--evaluation", type=Path, required=True)
@@ -241,6 +267,12 @@ def main():
 
     if args.temperature <= 0 or not 0 < args.top_p <= 1:
         parser.error("Use temperature > 0 and 0 < top-p <= 1.")
+
+    if args.mode == "oracle_repair":
+        if args.db_root is None:
+            parser.error("--db-root is required for --mode oracle_repair.")
+        if not args.db_root.is_absolute():
+            args.db_root = ROOT / args.db_root
 
     if not args.predictions.is_absolute():
         args.predictions = ROOT / args.predictions
@@ -305,6 +337,9 @@ def main():
         if args.mode == "fresh":
             return original_prompt
 
+        if args.mode == "oracle_repair":
+            return build_oracle_prompt(prediction)
+
         result = details[str(prediction["id"])]
         previous_sql = prediction.get("predicted_sql")
 
@@ -325,6 +360,34 @@ def main():
             feedback,
         )
 
+    def build_oracle_prompt(prediction):
+        """Return None for correct queries: the protocol stops after call 1."""
+        result = details[str(prediction["id"])]
+        previous_sql = prediction.get("predicted_sql")
+
+        if previous_sql != result.get("predicted_sql"):
+            raise ValueError(
+                f"Previous SQL differs from evaluation for ID {prediction['id']}. "
+                "Use matching prediction and evaluation files."
+            )
+
+        if result["correct"]:
+            return None
+
+        if result["status"] == "wrong_result":
+            db_id = prediction["db_id"]
+            db_path = args.db_root / db_id / f"{db_id}.sqlite"
+            preview = run_preview(db_path, previous_sql, args.preview_timeout)
+        else:
+            # sql_error, timeout or missing_sql: the saved error is enough.
+            preview = {"status": result["status"], "error": result.get("error")}
+
+        return make_oracle_repair_prompt(
+            prediction["prompt"],
+            previous_sql,
+            format_execution(preview),
+        )
+
     # Prepare and validate prompts before loading the model.
     prompts = {
         str(prediction["id"]): build_prompt(prediction)
@@ -340,14 +403,18 @@ def main():
 
     expected_metadata = {
         "mode": args.mode,
-        "model": MODEL_NAME,
+        "model": args.model,
         "predictions_sha256": sha256_file(args.predictions),
         "evaluation_sha256": sha256_file(args.evaluation),
         "seed": args.seed,
         "temperature": args.temperature,
         "top_p": args.top_p,
         "max_new_tokens": MAX_NEW_TOKENS,
-        "prompt_version": "fresh-repair-v2",
+        "prompt_version": (
+            ORACLE_PROMPT_VERSION
+            if args.mode == "oracle_repair"
+            else "fresh-repair-v2"
+        ),
         "batch_size": args.batch_size,
         "generation_version": "batched-v1",
     }
@@ -408,7 +475,39 @@ def main():
         print("All requested predictions are already saved.")
         return
 
-    model, tokenizer = load_model()
+    # oracle_repair: correct queries need no second call. Save them unchanged
+    # so the evaluation covers every question and its accuracy is the
+    # protocol's final accuracy.
+    passthrough = [
+        prediction for prediction in remaining
+        if prompts[str(prediction["id"])] is None
+    ]
+    remaining = [
+        prediction for prediction in remaining
+        if prompts[str(prediction["id"])] is not None
+    ]
+
+    if passthrough:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("a", encoding="utf-8") as output_file:
+            for prediction in passthrough:
+                write_jsonl(output_file, {
+                    "id": prediction["id"],
+                    "db_id": prediction["db_id"],
+                    "question": prediction.get("question", ""),
+                    "prompt": None,
+                    "raw_response": None,
+                    "predicted_sql": prediction.get("predicted_sql"),
+                    "hit_token_limit": False,
+                    "passed_through": True,
+                })
+        print(f"Passed through (already correct): {len(passthrough)}")
+
+    if not remaining:
+        print("No incorrect queries left to repair.")
+        return
+
+    model, tokenizer = load_model(args.model)
     model_revision = getattr(model.config, "_commit_hash", None)
 
     previous_revision = metadata.get("model_revision")
@@ -425,7 +524,7 @@ def main():
         args.output.open("a", encoding="utf-8") as output_file,
         tqdm(
             total=len(targets),
-            initial=len(saved_predictions),
+            initial=len(targets) - len(remaining),
             desc=f"Generating {args.mode}",
             unit="example",
         ) as progress,

@@ -17,7 +17,12 @@ from generate.run_model import (
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data" / "bird"
-DATA_PATH = DATA_DIR / "dev_sql_generate_omnisql_bird.json"
+
+# Prompt file and download manifest for each split (see utils/download_bird.py).
+SPLIT_FILES = {
+    "dev": ("dev_sql_generate_omnisql_bird.json", "dataset_info.json"),
+    "train": ("train_sql_generate_omnisql_bird.json", "train_dataset_info.json"),
+}
 
 
 def load_saved_predictions(path):
@@ -95,13 +100,27 @@ def main():
         default=8,
         help="Number of questions generated together.",
     )
+    parser.add_argument(
+        "--model",
+        default=MODEL_NAME,
+        help="Hugging Face model ID or local checkpoint (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--split",
+        choices=sorted(SPLIT_FILES),
+        default="dev",
+        help="BIRD split to generate for (default: dev).",
+    )
 
     args = parser.parse_args()
 
     if args.limit < 0:
         parser.error("--limit must be zero or positive.")
 
-    with DATA_PATH.open(encoding="utf-8") as file:
+    data_filename, manifest_filename = SPLIT_FILES[args.split]
+    data_path = DATA_DIR / data_filename
+
+    with data_path.open(encoding="utf-8") as file:
         all_examples = json.load(file)
 
     examples_by_id = {
@@ -118,7 +137,7 @@ def main():
         raise ValueError("No examples to run.")
 
     dataset_info = json.loads(
-        (DATA_DIR / "dataset_info.json").read_text(encoding="utf-8")
+        (DATA_DIR / manifest_filename).read_text(encoding="utf-8")
     )
 
     # Check settings before appending to an existing experiment.
@@ -138,7 +157,7 @@ def main():
             )
 
         expected_settings = {
-            "model": MODEL_NAME,
+            "model": args.model,
             "dataset": dataset_info,
             "do_sample": False,
             "max_new_tokens": MAX_NEW_TOKENS,
@@ -199,7 +218,7 @@ def main():
         return
 
     # Load only when there is more work to do.
-    model, tokenizer = load_model()
+    model, tokenizer = load_model(args.model)
     model_revision = getattr(model.config, "_commit_hash", None)
 
     if saved_predictions and previous_info is not None:
@@ -212,7 +231,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
     run_info = {
-        "model": MODEL_NAME,
+        "model": args.model,
         "model_revision": model_revision,
         "dataset": dataset_info,
         "num_examples": len(examples),

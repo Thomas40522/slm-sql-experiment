@@ -32,7 +32,8 @@ CREATE TABLE students (
 
 # ---------- Load the model ----------
 
-def load_model():
+def load_model(model_name=MODEL_NAME):
+    """Load a Hugging Face model ID or a local checkpoint directory."""
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     if device == "cuda":
@@ -44,16 +45,16 @@ def load_model():
     else:
         dtype = torch.float32
 
-    print(f"Loading {MODEL_NAME} on {device}...")
+    print(f"Loading {model_name} on {device}...")
 
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
     tokenizer.padding_side = "left"
 
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
 
     model = AutoModelForCausalLM.from_pretrained(
-        MODEL_NAME,
+        model_name,
         dtype=dtype,
         attn_implementation="sdpa",
     )

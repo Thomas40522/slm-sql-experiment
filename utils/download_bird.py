@@ -1,3 +1,4 @@
+import argparse
 import json
 from pathlib import Path
 
@@ -8,12 +9,37 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data" / "bird"
 
 REPO_ID = "cycloneboy/bird_train"
-FILENAME = "dev_sql_generate_omnisql_bird.json"
+
+# Each split has its own prompt file and manifest. The dev manifest keeps its
+# original name so earlier run metadata still matches when resuming.
+SPLITS = {
+    "dev": {
+        "filename": "dev_sql_generate_omnisql_bird.json",
+        "manifest": "dataset_info.json",
+    },
+    "train": {
+        "filename": "train_sql_generate_omnisql_bird.json",
+        "manifest": "train_dataset_info.json",
+    },
+}
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Download BIRD prompts prepared in the OmniSQL format."
+    )
+    parser.add_argument(
+        "--split",
+        choices=sorted(SPLITS),
+        default="dev",
+        help="Which BIRD split to download (default: dev).",
+    )
+    args = parser.parse_args()
+
+    FILENAME = SPLITS[args.split]["filename"]
+
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    manifest_path = DATA_DIR / "dataset_info.json"
+    manifest_path = DATA_DIR / SPLITS[args.split]["manifest"]
 
     # Reuse the same dataset version on subsequent downloads.
     if manifest_path.exists():
@@ -44,6 +70,8 @@ def main():
     if len(ids) != len(set(ids)):
         raise ValueError("Duplicate example IDs in the dataset.")
 
+    # Keep the manifest fields unchanged: run metadata stores this dict, and
+    # resuming an earlier run compares it. The filename already names the split.
     metadata = {
         "repo_id": REPO_ID,
         "filename": FILENAME,
