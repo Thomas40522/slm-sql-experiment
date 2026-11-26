@@ -168,8 +168,8 @@ def execute_sql(db_path, query, timeout, max_rows):
 def evaluate_one(task):
     """Score one question. Runs in a worker process.
 
-    Returns ("detail", record) or ("skipped", record). A reference query that
-    fails with an SQL error raises, which stops the run as before.
+    Returns ("detail", record) or ("skipped", record). The question is skipped
+    when its reference query cannot be scored.
     """
     prediction, reference, db_path, timeout, max_rows = task
     db_path = Path(db_path)
@@ -178,24 +178,17 @@ def evaluate_one(task):
     # silently become an incorrect model prediction.
     gold = execute_sql(db_path, reference["sql"], timeout, max_rows)
 
-    if gold["status"] in ("timeout", "too_many_rows"):
-        reason = (
-            "reference_timeout"
-            if gold["status"] == "timeout"
-            else "reference_too_many_rows"
-        )
+    # A reference that cannot be scored (timeout, too many rows, an SQL error
+    # such as a missing column, or no SQL) skips this question instead of
+    # stopping the run. BIRD-train has a few broken reference queries.
+    # Database corruption or I/O errors still raise inside execute_sql().
+    if gold["status"] != "ok":
         return "skipped", {
             "id": prediction["id"],
             "db_id": reference["db_id"],
-            "reason": reason,
+            "reason": f"reference_{gold['status']}",
             "error": gold["error"],
         }
-
-    if gold["status"] != "ok":
-        raise RuntimeError(
-            f"Reference SQL failed for ID {prediction['id']}: "
-            f"{gold['status']} — {gold['error']}"
-        )
 
     predicted = execute_sql(
         db_path, prediction["predicted_sql"], timeout, max_rows
@@ -447,7 +440,10 @@ def main():
     def record_result(kind, record):
         pending.append((kind, record))
         if kind == "skipped":
-            tqdm.write(f"Skipping ID={record['id']}: {record['reason']}")
+            tqdm.write(
+                f"Skipping ID={record['id']}: {record['reason']} "
+                f"({record['error']})"
+            )
         else:
             status_tally[record["status"]] += 1
         progress.update(1)
