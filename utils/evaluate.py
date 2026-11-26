@@ -5,6 +5,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from tqdm import tqdm
+
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -66,12 +68,14 @@ def execute_sql(db_path, query, timeout, max_rows):
 
             rows = cursor.fetchmany(max_rows + 1)
 
-            # Never compare incomplete result sets.
+            # Never compare incomplete result sets. An oversized result
+            # counts as an invalid run for this query; evaluation goes on.
             if len(rows) > max_rows:
-                raise RuntimeError(
-                    f"Query returned more than {max_rows} rows. "
-                    "Increase --max-rows and rerun evaluation."
-                )
+                return {
+                    "status": "too_many_rows",
+                    "rows": None,
+                    "error": f"Query returned more than {max_rows} rows.",
+                }
 
             return {
                 "status": "ok",
@@ -201,7 +205,15 @@ def main():
     details = []
     skipped_references = []
 
-    for index, prediction in enumerate(predictions, start=1):
+    progress = tqdm(
+        predictions,
+        desc="Evaluating",
+        unit="query",
+        mininterval=5,      # fewer lines when written to a Slurm log
+    )
+    status_tally = Counter()
+
+    for prediction in progress:
         question_id = str(prediction["id"])
         reference = references[question_id]
 
@@ -217,14 +229,19 @@ def main():
             args.max_rows,
         )
 
-        if gold["status"] == "timeout":
+        if gold["status"] in ("timeout", "too_many_rows"):
+            reason = (
+                "reference_timeout"
+                if gold["status"] == "timeout"
+                else "reference_too_many_rows"
+            )
             skipped_references.append({
                 "id": prediction["id"],
                 "db_id": db_id,
-                "reason": "reference_timeout",
+                "reason": reason,
                 "error": gold["error"],
             })
-            print(f"Skipping ID={question_id}: reference query timed out")
+            tqdm.write(f"Skipping ID={question_id}: {reason}")
             continue
 
         if gold["status"] != "ok":
@@ -267,9 +284,12 @@ def main():
             "hit_token_limit": prediction.get("hit_token_limit", False),
         })
 
-        print(
-            f"[{index}/{len(predictions)}] "
-            f"ID={question_id} | {status}"
+        status_tally[status] += 1
+        progress.set_postfix(
+            correct=status_tally["correct"],
+            wrong=status_tally["wrong_result"],
+            error=status_tally["sql_error"],
+            refresh=False,
         )
 
     correct_count = sum(record["correct"] for record in details)

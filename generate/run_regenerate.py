@@ -194,6 +194,8 @@ def make_feedback(status, error):
         )
     if status == "missing_sql":
         return "No SQL query was extracted from the previous response."
+    if status == "too_many_rows":
+        return f"The previous SQL returned too many rows. Details: {error}"
     return (
         "No SQLite execution error was recorded. The result rows and "
         "reference answer are withheld."
@@ -374,7 +376,7 @@ def main():
         if result["correct"]:
             return None
 
-        if result["status"] == "wrong_result":
+        if result["status"] in ("wrong_result", "too_many_rows"):
             db_id = prediction["db_id"]
             db_path = args.db_root / db_id / f"{db_id}.sqlite"
             preview = run_preview(db_path, previous_sql, args.preview_timeout)
