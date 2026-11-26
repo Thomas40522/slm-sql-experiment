@@ -7,7 +7,7 @@
 # The model you fine-tune. Its own mistakes become the training data.
 MODEL="${MODEL:-cycloneboy/SLM-SQL-0.5B}"
 # Short name used in output folders, so runs for different models never mix.
-TAG="${TAG:-slm}"
+TAG="${TAG:-sft}"
 # Teacher that writes the target diagnoses (only used in step 06).
 TEACHER="${TEACHER:-Qwen/Qwen2.5-Coder-32B-Instruct}"
 # Completion format: "think" if the model answers <think>..</think><answer>..</answer>,
