@@ -20,7 +20,7 @@ GEN_BATCH="${GEN_BATCH:-16}"
 
 # Paths (relative to the repository root; run every step from there).
 TRAIN_REFS="data/bird/train_sql_generate_omnisql_bird.json"
-TRAIN_DB="data/bird/train_databases"
+TRAIN_DB="train_databases"
 OUT="outputs/${TAG}"
 SFT_DATA="sft/data/${TAG}"
 CKPT="checkpoints/${TAG}_sft"
