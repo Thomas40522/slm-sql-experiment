@@ -4,3 +4,4 @@ __pycache__/
 /dev_databases
 generate/__pycache__
 /slurm/logs
+/train_databases
