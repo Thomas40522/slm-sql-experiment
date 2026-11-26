@@ -9,7 +9,7 @@ MODEL="${MODEL:-cycloneboy/SLM-SQL-0.5B}"
 # Short name used in output folders, so runs for different models never mix.
 TAG="${TAG:-sft}"
 # Teacher that writes the target diagnoses (only used in step 06).
-TEACHER="${TEACHER:-Qwen/Qwen2.5-Coder-32B-Instruct}"
+TEACHER="${TEACHER:-openai/gpt-oss-20b}"
 # Completion format: "think" if the model answers <think>..</think><answer>..</answer>,
 # "plain" otherwise (CodeLlama). Step 03 prints raw outputs so you can check.
 FORMAT="${FORMAT:-think}"

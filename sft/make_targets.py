@@ -9,14 +9,20 @@ sft/filter_and_build.py drops any answer that refers to it.
 Output: sft/data/targets_raw.jsonl with one line per (draft_id, sample).
 The run resumes: finished (draft_id, sample) pairs are skipped.
 
+gpt-oss teachers write their reasoning in an "analysis" channel and the answer
+in a "final" channel (OpenAI's harmony format). Only the final channel is
+saved as "response", because the reasoning often quotes the hidden hint. The
+full output is kept in "raw_response" for debugging.
+
 Example (Slurm, H200):
-  python -m sft.make_targets --teacher Qwen/Qwen2.5-Coder-32B-Instruct \
+  python -m sft.make_targets --teacher openai/gpt-oss-20b \
     --input sft/data/wrong_drafts.jsonl --output sft/data/targets_raw.jsonl \
     --samples 2 --batch-size 8
 """
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from tqdm import tqdm
@@ -50,11 +56,29 @@ def teacher_prompt(record):
     return record["prompt"] + HINT.format(gold_sql=record["gold_sql"])
 
 
+def is_harmony(teacher):
+    return "gpt-oss" in teacher.lower()
+
+
+FINAL_CHANNEL = "<|channel|>final<|message|>"
+
+
+def final_channel(raw):
+    """Text of the last final-channel message, or "" if the model never got
+    there (e.g. its reasoning used up the token budget)."""
+    position = raw.rfind(FINAL_CHANNEL)
+    if position < 0:
+        return ""
+    text = raw[position + len(FINAL_CHANNEL):]
+    text = re.split(r"<\|(?:return|end|call)\|>", text, maxsplit=1)[0]
+    return text.strip()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--teacher", default="Qwen/Qwen2.5-Coder-32B-Instruct")
+    parser.add_argument("--teacher", default="openai/gpt-oss-20b")
     parser.add_argument("--input", type=Path,
                         default=ROOT / "sft" / "data" / "wrong_drafts.jsonl")
     parser.add_argument("--output", type=Path,
@@ -69,6 +93,13 @@ def main():
     parser.add_argument("--seed", type=int, default=6604)
     parser.add_argument("--limit", type=int, default=0,
                         help="Only the first N drafts (0 = all). Use for a pilot.")
+    parser.add_argument("--max-new-tokens", type=int, default=2048,
+                        help="Room for reasoning + answer (gpt-oss reasons first).")
+    parser.add_argument("--reasoning-effort", choices=["low", "medium", "high"],
+                        default="low",
+                        help="gpt-oss only. Low is fast; the hint makes the task easy.")
+    parser.add_argument("--attn-implementation", default=None,
+                        help="Default: eager for gpt-oss, sdpa otherwise.")
     args = parser.parse_args()
 
     splits = set(args.splits.split(","))
@@ -100,7 +131,16 @@ def main():
     # Similar lengths in a batch waste less padding.
     jobs.sort(key=lambda job: len(job[0]["prompt"]))
 
-    model, tokenizer = load_model(args.teacher)
+    harmony = is_harmony(args.teacher)
+    attn = args.attn_implementation or ("eager" if harmony else "sdpa")
+    model, tokenizer = load_model(args.teacher, attn_implementation=attn)
+    generation_settings = {"max_new_tokens": args.max_new_tokens}
+    if harmony:
+        # Keep the channel markers so the final answer can be cut out.
+        generation_settings["skip_special_tokens"] = False
+        generation_settings["chat_template_kwargs"] = {
+            "reasoning_effort": args.reasoning_effort
+        }
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
     with args.output.open("a", encoding="utf-8") as output_file, \
@@ -114,15 +154,19 @@ def main():
                 temperature=args.temperature,
                 top_p=args.top_p,
                 seed=args.seed + start,
+                **generation_settings,
             )
-            for (draft, sample), (response, hit_limit) in zip(batch, responses):
-                output_file.write(json.dumps({
+            for (draft, sample), (raw, hit_limit) in zip(batch, responses):
+                record = {
                     "draft_id": draft["draft_id"],
                     "sample": sample,
                     "teacher": args.teacher,
-                    "response": response,
+                    "response": final_channel(raw) if harmony else raw,
                     "hit_token_limit": hit_limit,
-                }, ensure_ascii=False) + "\n")
+                }
+                if harmony:
+                    record["raw_response"] = raw
+                output_file.write(json.dumps(record, ensure_ascii=False) + "\n")
             output_file.flush()
             progress.update(len(batch))
 

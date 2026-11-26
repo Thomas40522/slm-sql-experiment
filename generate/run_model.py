@@ -32,7 +32,7 @@ CREATE TABLE students (
 
 # ---------- Load the model ----------
 
-def load_model(model_name=MODEL_NAME):
+def load_model(model_name=MODEL_NAME, attn_implementation="sdpa"):
     """Load a Hugging Face model ID or a local checkpoint directory."""
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -56,7 +56,7 @@ def load_model(model_name=MODEL_NAME):
     model = AutoModelForCausalLM.from_pretrained(
         model_name,
         dtype=dtype,
-        attn_implementation="sdpa",
+        attn_implementation=attn_implementation,
     )
     model.to(device)
     model.eval()
@@ -94,8 +94,16 @@ def generate_responses(
     temperature=0.7,
     top_p=0.95,
     seed=None,
+    max_new_tokens=MAX_NEW_TOKENS,
+    skip_special_tokens=True,
+    chat_template_kwargs=None,
 ):
-    """Generate one response for each prompt in a batch."""
+    """Generate one response for each prompt in a batch.
+
+    The last three settings default to the original behaviour. The teacher
+    step changes them for gpt-oss, which writes its reasoning and its final
+    answer in separate channels marked by special tokens.
+    """
     if not prompts:
         return []
 
@@ -112,6 +120,7 @@ def generate_responses(
             [{"role": "user", "content": prompt}],
             tokenize=False,
             add_generation_prompt=True,
+            **(chat_template_kwargs or {}),
         )
         for prompt in prompts
     ]
@@ -128,9 +137,9 @@ def generate_responses(
     input_width = inputs["input_ids"].shape[1]
     context_limit = model.config.max_position_embeddings
 
-    if input_width + MAX_NEW_TOKENS > context_limit:
+    if input_width + max_new_tokens > context_limit:
         raise ValueError(
-            f"Context overflow: {input_width} + {MAX_NEW_TOKENS} "
+            f"Context overflow: {input_width} + {max_new_tokens} "
             f"> {context_limit}. No prompt was truncated."
         )
 
@@ -143,7 +152,7 @@ def generate_responses(
         temperature=temperature if do_sample else 1.0,
         top_p=top_p if do_sample else 1.0,
         num_beams=1,
-        max_new_tokens=MAX_NEW_TOKENS,
+        max_new_tokens=max_new_tokens,
         eos_token_id=eos_ids,
         pad_token_id=tokenizer.pad_token_id,
         use_cache=True,
@@ -179,12 +188,12 @@ def generate_responses(
 
         response = tokenizer.decode(
             tokens,
-            skip_special_tokens=True,
+            skip_special_tokens=skip_special_tokens,
         )
 
         hit_token_limit = (
             eos_position is None
-            and len(tokens) >= MAX_NEW_TOKENS
+            and len(tokens) >= max_new_tokens
         )
 
         results.append((response, hit_token_limit))
