@@ -10,6 +10,9 @@ MODEL="${MODEL:-cycloneboy/SLM-SQL-0.5B}"
 TAG="${TAG:-sft}"
 # Teacher that writes the target diagnoses (only used in step 06).
 TEACHER="${TEACHER:-openai/gpt-oss-20b}"
+# Train drafts sent to the teacher (balanced subset; 0 = all). This sets the
+# teacher's run time. The SFT set is at most 10000 examples (step 07).
+MAX_DRAFTS="${MAX_DRAFTS:-10000}"
 # Completion format: "think" if the model answers <think>..</think><answer>..</answer>,
 # "plain" otherwise (CodeLlama). Step 03 prints raw outputs so you can check.
 FORMAT="${FORMAT:-think}"

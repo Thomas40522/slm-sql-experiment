@@ -30,4 +30,5 @@ python -u -m sft.make_targets \
   --output "$SFT_DATA/targets_raw.jsonl" \
   --samples 2 \
   --batch-size 8 \
+  --max-drafts "$MAX_DRAFTS" \
   --limit "${LIMIT:-0}"

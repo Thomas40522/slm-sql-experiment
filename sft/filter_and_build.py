@@ -11,9 +11,10 @@ A teacher answer is kept only if ALL checks pass:
                (same comparison as utils/evaluate.py)
 Checks 1-5 are cheap and run first; check 6 runs only on survivors.
 
-Balancing (train split only): at most --per-question drafts per question
-(greedy drafts preferred), at most --per-db examples per database, and
-sql_error drafts at most --max-sql-error-share of the data.
+Balancing (train split only, see sft/balance.py): at most --per-question drafts
+per question (greedy drafts preferred), at most --per-db examples per database,
+sql_error drafts at most --max-sql-error-share of the data, and at most
+--max-train-examples examples in total.
 
 Outputs in --output-dir:
   train.jsonl / tune.jsonl                  diagnosis + SQL completions
@@ -33,6 +34,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from generate.oracle_prompt import normalize_sql
+from sft.balance import balance
 from generate.run_model import extract_sql
 from utils.evaluate import execute_sql
 
@@ -101,8 +103,10 @@ def main():
     parser.add_argument("--format", choices=["plain", "think"], required=True)
     parser.add_argument("--max-words", type=int, default=120)
     parser.add_argument("--per-question", type=int, default=2)
-    parser.add_argument("--per-db", type=int, default=40)
+    parser.add_argument("--per-db", type=int, default=250)
     parser.add_argument("--max-sql-error-share", type=float, default=0.4)
+    parser.add_argument("--max-train-examples", type=int, default=10000,
+                        help="Cap on training examples (0 = no cap).")
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--max-rows", type=int, default=100000)
     parser.add_argument("--workers", type=int, default=8)
@@ -174,24 +178,14 @@ def main():
 
     def build(split):
         items = [drafts[d] for d in chosen if drafts[d]["split"] == split]
-        rng.shuffle(items)
         if split == "train":
-            # Greedy drafts first, then cap per question and per database.
-            items.sort(key=lambda d: d["draft_source"] != "greedy")
-            per_q, per_db, capped = Counter(), Counter(), []
-            for d in items:
-                if per_q[d["id"]] >= args.per_question or per_db[d["db_id"]] >= args.per_db:
-                    continue
-                per_q[d["id"]] += 1
-                per_db[d["db_id"]] += 1
-                capped.append(d)
-            errors = [d for d in capped if d["draft_status"] == "sql_error"]
-            others = [d for d in capped if d["draft_status"] != "sql_error"]
-            max_errors = int(args.max_sql_error_share / (1 - args.max_sql_error_share) * len(others))
-            if len(errors) > max_errors:
-                errors = rng.sample(errors, max_errors)
-            items = errors + others
-            rng.shuffle(items)
+            return balance(
+                items, args.seed, per_question=args.per_question,
+                per_db=args.per_db, max_sql_error_share=args.max_sql_error_share,
+                max_items=args.max_train_examples,
+            )
+        items.sort(key=lambda d: d["draft_id"])
+        rng.shuffle(items)
         return items
 
     args.output_dir.mkdir(parents=True, exist_ok=True)

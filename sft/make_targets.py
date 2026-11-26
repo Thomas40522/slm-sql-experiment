@@ -28,6 +28,7 @@ from pathlib import Path
 from tqdm import tqdm
 
 from generate.run_model import generate_responses, load_model
+from sft.balance import balance
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -91,8 +92,14 @@ def main():
     parser.add_argument("--top-p", type=float, default=0.95)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--seed", type=int, default=6604)
+    parser.add_argument("--max-drafts", type=int, default=10000,
+                        help="Balanced subset of train drafts sent to the teacher "
+                             "(0 = all). Tune drafts are always all kept.")
+    parser.add_argument("--per-question", type=int, default=2)
+    parser.add_argument("--per-db", type=int, default=250)
+    parser.add_argument("--max-sql-error-share", type=float, default=0.4)
     parser.add_argument("--limit", type=int, default=0,
-                        help="Only the first N drafts (0 = all). Use for a pilot.")
+                        help="Only the first N selected drafts (0 = all). Use for a pilot.")
     parser.add_argument("--max-new-tokens", type=int, default=2048,
                         help="Room for reasoning + answer (gpt-oss reasons first).")
     parser.add_argument("--reasoning-effort", choices=["low", "medium", "high"],
@@ -106,8 +113,16 @@ def main():
     with args.input.open(encoding="utf-8") as file:
         drafts = [json.loads(line) for line in file if line.strip()]
     drafts = [d for d in drafts if d["split"] in splits]
+    train = balance(
+        [d for d in drafts if d["split"] == "train"], args.seed,
+        per_question=args.per_question, per_db=args.per_db,
+        max_sql_error_share=args.max_sql_error_share, max_items=args.max_drafts,
+    )
+    tune = [d for d in drafts if d["split"] == "tune"]
+    print(f"Selected {len(train)} train drafts (balanced) + {len(tune)} tune drafts")
+    drafts = train + tune
     if args.limit:
-        drafts = drafts[:args.limit]
+        drafts = drafts[:args.limit]   # train drafts come first, in random order
 
     done = set()
     if args.output.exists():
