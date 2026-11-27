@@ -1,8 +1,8 @@
 # GRPO 分支交接（Method 2 stage 2）
 
-只记当前状态，每次会话收尾整份替换。最后更新：2026-11-27 14:55 EST（第三次会话收尾，ICE 作业链在跑，会话已关闭、没有后台等待在盯）。
+只记当前状态，每次会话收尾整份替换。最后更新：2026-11-27 18:45 EST（第四次会话收尾：作业链前四个已完成，结果已取回本机并核对；冒烟、tune 基线、probe 四个作业在 ICE 上排队，会话已关闭、没有后台等待在盯）。
 
-**下个会话的任务：先查 ICE 作业链跑到哪了，核对结果，然后 probe、训练。** 从"ICE 上在跑的作业"一节开始做；第一条命令是 `ssh ice 'sacct -j 7387197,7387198,7387199,7387495,7387496 -X -o JobID,JobName%10,State,Elapsed,Timelimit,ExitCode'`。
+**下个会话的任务：查四个排队作业跑到哪了，取回并核对结果，按 probe 的数字决定训不训练。** 从"接下来的顺序"一节开始做；第一条命令是 `ssh ice 'sacct -j 7387496,7390843,7390844,7390845 -X -o JobID,JobName%10,State,Start,Elapsed,Timelimit,ExitCode,NodeList'`。
 
 ## 已定的事
 
@@ -14,7 +14,7 @@
 ## 当前状态
 
 - 代码都在本地 `grpo` 分支，已提交（用户 2026-11-27 同意提交）：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`），其余是只改本文件的提交。**没有推送过**，推送前先问用户。
-- ICE 上的快照与本地 HEAD 对齐：提交本文件后用 `git archive HEAD` 重传过一次，远端 `.git-commit` 记着提交号。在跑和在排的作业是在 `3859528` 加工作区脚本的状态下提交的，脚本内容与 `a4c9c37` 逐字相同。
+- ICE 上的快照是 `d652b80`（远端 `.git-commit` 记着提交号）；本地在它之后的提交只改了本文件，代码与远端一致，不必重传。7387197–7387496 是在 `3859528` 加工作区脚本的状态下提交的，脚本内容与 `a4c9c37` 逐字相同；7390843–7390845 是在 `d652b80` 快照下提交的。
 - 仓库根目录的 `Final Report Experiment Plan….docx` 未跟踪，不提交。
 
 ### 代码
@@ -30,8 +30,8 @@
 | `train/grpo.py` | TRL `GRPOTrainer`；先把 SFT LoRA 合并进基座存到 `<output-dir>/init_merged`，再训练新的 LoRA。**不支持续训** | 本机 3 步、6 步两次冒烟通过 |
 | `grpo/config.sh` | GRPO 各步共用：`INIT_ADAPTER`（默认 `checkpoints/sft_lora/final`）、`GRPO_DATA=grpo/data/<TAG>`、`GRPO_OUT=outputs/<TAG>/grpo` | — |
 | `grpo/jobs/00_setup_env.sbatch` | CPU：在 `<仓库上级>/conda-envs/sql_dev` 建环境、缓存模型、跑奖励测试 | ICE 作业 7387122 完成 |
-| `grpo/jobs/01_collect_and_build.sbatch` | CPU：只用 greedy 的 `sft.collect_wrong_drafts`，再 `grpo.build_dataset` | 已提交，还没跑到 |
-| `grpo/jobs/02_smoke.sbatch` | GPU 1 h：奖励测试、CUDA 运算、6 步训练（16 个 prompt）、32 个 prompt 的 probe | 已提交，还没跑到 |
+| `grpo/jobs/01_collect_and_build.sbatch` | CPU：只用 greedy 的 `sft.collect_wrong_drafts`，再 `grpo.build_dataset` | ICE 作业 7387495 完成 |
+| `grpo/jobs/02_smoke.sbatch` | GPU 1 h：奖励测试、CUDA 运算、6 步训练（16 个 prompt）、32 个 prompt 的 probe | 作业 7387496 已提交，还在排队 |
 | `grpo/jobs/03_probe.sbatch` | GPU：SFT 检查点先在 tune 上 probe（基线），再在 train 上 probe 并写 `train_mixed.jsonl` | 只过了 `bash -n` |
 | `grpo/jobs/04_train.sbatch` | GPU：`train.grpo`，变量 `RUN_NAME`、`LR`、`BETA`、`TEMP`、`ALPHA`、`LAM`、`TRAIN_FILE`、`GRPO_ARGS`；输出 `checkpoints/grpo_<RUN_NAME>`，目录已存在就拒绝 | 只过了 `bash -n` |
 
@@ -48,37 +48,66 @@
 - HF 缓存里已有 `cycloneboy/SLM-SQL-0.5B`（revision `17386d1d`）。
 - tune 划分：4 个数据库 493 题（`bike_share_1`、`legislator`、`movie`、`professional_basketball`），train 8935 题，seed 6604。
 
-### ICE 上在跑的作业（2026-11-27 14:30 起）
+### ICE 作业链（2026-11-27 14:30 起）
 
-| 作业 | 内容 | 依赖 | 状态（14:51 EST） |
-|---|---|---|---|
-| 7387197 `sft02` | 全量 greedy `y1`，9428 条，batch 16，申请 5 h，14:30 开始，落在 **H100**（`atl1-1-03-013-13-0`） | — | 运行 20.5 min，已写出 576 条 |
-| 7387198 `sft03` | 评测 `y1`（CPU） | afterok 7387197 | 等待 |
-| 7387199 `sft09` | tune 子集（CPU） | afterok 7387198 | 等待 |
-| 7387495 `grpo01` | 错句收集与建数据集（CPU） | afterok 7387198 | 等待 |
-| 7387496 `grpo02` | GRPO 冒烟（GPU 1 h） | afterok 7387495 | 等待 |
+| 作业 | 内容 | 状态（18:42 EST） |
+|---|---|---|
+| 7387197 `sft02` | 全量 greedy `y1`，9428 条，batch 16，**H100**（`atl1-1-03-013-13-0`） | 完成，3 h 03 min（生成 3 h 01 min，平均 1.15 s／条） |
+| 7387198 `sft03` | 评测 `y1`（CPU） | 完成，20 min |
+| 7387199 `sft09` | tune 子集（CPU） | 完成，1 min |
+| 7387495 `grpo01` | 错句收集与建数据集（CPU） | 完成，6 min |
+| 7387496 `grpo02` | GRPO 冒烟（GPU 1 h，`ice-gpu`、`HX00`） | **排队中**（约 18:00 起），`REASON=Priority`，没有预计开始时间 |
+| 7390843 `sft10` | tune 基线三组（`fresh`、`oracle_base`、`oracle_sft`），GPU 2 h，`ice-gpu`、`HX00`；`SFT_MODEL=checkpoints/sft_lora/final SFT_NAME=sft` | 18:35 提交，排队中，`Priority` |
+| 7390844 `sft11` | 给三组打分并与 `y1` 比较（CPU） | 等 `afterok:7390843` |
+| 7390845 `grpo03` | probe：tune 基线，再 train 并写 `train_mixed.jsonl`，GPU 6 h，`ice-gpu`、`HX00` | 18:35 提交，排队中，`Priority` |
 
-已完成：7387122（建环境，6 min）、7387123（`sft01` 下载数据，10 min）、7387196（前 64 条 greedy 冒烟，H200，8 min）。
+预计运行时间（都是估计，ICE 上还没有 probe 和训练的实测吞吐）：冒烟 15–25 min；`sft10` 45–60 min（三组各重新生成约 358 条错句，每组另有约 6.5 min 的导入和冷启动）；`sft11` 约 5 min；probe 2.5–4.5 h（3985 条 prompt × 8 个样本，按每条 2–4 s 估，冒烟里 32 条 probe 的耗时出来后修正）。18:39 时 12 个 H100／H200 节点 4 个全满、8 个部分占用。
 
-**`sft02` 预计 18:00 EST 前后跑完，下游四个作业随后自动接着跑。** 第一批约 4.5 min（冷启动），之后每批 10–157 s，波动很大；到 561 条时去掉第一批平均约 1.3 s／条，按此估全程约 3.5 h，在 5 h 之内（只看前 11 批时曾估到 5.3 h）。日志在 `slurm/logs/sft02-7387197.err`（tqdm 进度）。万一 `TIMEOUT`：
+`sft10`、`grpo03` 没等冒烟就提交了（用户 2026-11-27 同意）：排队是瓶颈，这两个不依赖冒烟，probe 能续跑。`-C HX00` 同时收 H100 和 H200；实际落在哪种卡，作业开始后记到这张表里。`sft/config.sh` 的 `CKPT` 是 `checkpoints/sft_sft`，ICE 上没有这个目录，所以 `sft10` 必须显式给 `SFT_MODEL`。
 
-1. `scancel` 卡在 `DependencyNeverSatisfied` 的 7387198、7387199、7387495、7387496。
-2. 原样重提并钉 H100：`CONDA_ENVS_PATH=$HOME/scratch/cs7650/project/conda-envs sbatch -p ice-gpu --gres=gpu:1 -C H100 -t 04:00:00 sft/jobs/02_greedy_drafts.sbatch`（`run_bird` 会从已存的行续跑）。
-3. 重新挂 `sft/jobs/03`、`09` 与 `grpo/jobs/01`、`02`。
+更早完成的：7387122（建环境，6 min）、7387123（`sft01` 下载数据，10 min）、7387196（前 64 条 greedy 冒烟，H200，8 min）。
+
+### 已取回的结果（2026-11-27 18:30 EST）
+
+取回到本机 `D:\slm-sql-data\ice\slm-sql-experiment\`，目录结构与远端相同：`outputs/`（`sft/`、`smoke/`）、`grpo/data/sft/`、`slurm/logs/`、`.git-commit`。28 个文件、179 MB，md5 与远端逐个一致；远端原件没有删。
+
+- **`y1`**：`outputs/sft/train_greedy.jsonl` 9428 行，14 条撞到 token 上限。
+- **`y1` 的 EX**：4566／8763 = 52.11%。其余 4197 条：`wrong_result` 2684、`sql_error` 1476、`timeout` 32、`missing_sql` 4、`too_many_rows` 1。
+- **评测跳过了 665 条**（参考 SQL 自己跑不出结果，不计入分母）：
+  - `reference_sql_error` 350 条（`no such column` 208、`no such table` 142），其中 330 条在 `retail_world`，其余在 `works_cycles` 10、`app_store` 6、`shooting` 4。
+  - `reference_timeout` 313 条（30 s），分布在 12 个库，最多的是 `movie_platform` 96、`donor` 65、`menu` 58。
+  - `reference_too_many_rows` 2 条。
+  - 原因没有查：`retail_world` 像是参考 SQL 与数据库 schema 对不上；超时是在 16 个进程并行、数据库放在 scratch 上测的，换负载可能有出入。
+- **tune 上的 `y1`**：125／483 = 25.88%（跳过 10 条），远低于全体的 52%。分库：`bike_share_1` 29／104、`legislator` 36／177、`movie` 31／46、`professional_basketball` 29／157。
+- **GRPO 数据**（`grpo/data/sft/`）：
+  - `wrong_drafts.jsonl` 4125 条：train 3767（`wrong_result` 2481、`sql_error` 1286），tune 358（168、190）。收集时另丢掉 `preview_timeout` 35。
+  - 参考 SQL 在奖励限制（5 s、10 万行）下跑不完的丢 24 条（`reference_timeout` 14、`reference_too_many_rows` 10）。
+  - `train.jsonl` 3631 条，65 个库，`wrong_result` 2425、`sql_error` 1206；比可用的 train 错句少 116 条，是 `sft/balance.py` 的每库 250 条上限削掉的。
+  - `tune.jsonl` 354 条，4 个库，`wrong_result` 165、`sql_error` 189。
 
 ### 接下来的顺序
 
-1. 作业链结束后核对：`outputs/sft/train_greedy.jsonl` 9428 行；`train_greedy_eval.log` 末尾的 EX；`grpo/data/sft/build_stats.json`（错句数、train／tune 条数）；`grpo02` 日志里的 `Sampling settings used for generation`、每步耗时、`Peak GPU memory`、probe 32 条的耗时。
-2. 按冒烟的吞吐定 `--time`，提交 `grpo/jobs/03_probe.sbatch`。看 summary：每样本修对率、奖励不全相同的 prompt 占比。这两个数决定训练要多久、值不值得做。
-3. `04_train` 第一组用默认超参数；然后并行提交其余几组（见"超参数与消融"）。单作业 卡数 × `--time` ≤ 16 GPU-hours，同时在跑合计 ≤ 32。
-4. 每组跑 `sft/jobs/10`、`11`（`SFT_MODEL=checkpoints/grpo_<RUN_NAME>/final SFT_NAME=grpo_<RUN_NAME> SKIP_BASELINES=1`，提交时带 `CONDA_ENVS_PATH`，并在命令行加 `-p ice-gpu --gres=gpu:1 -C HX00` 覆盖头部写死的 H200）。基线（`fresh`、`oracle_base`、SFT only）先不带 `SKIP_BASELINES` 跑一次。dev 只在最后跑一次。
+这个顺序是 2026-11-27 向用户建议并得到同意的；其中的阈值和"先跑哪两组"是代理的建议，不是计划文档的规定。
+
+1. **查作业、取回结果。** 四个作业的日志和输出取回到同一个本机目录，核对 md5；把各 GPU 作业实际落在 H100 还是 H200 记进上面的表。
+   - `grpo02`：`Sampling settings used for generation`、每步耗时、`Peak GPU memory`、probe 32 条的耗时。
+   - `sft10`／`sft11`：`outputs/sft/tune_{fresh,oracle_base,oracle_sft}_eval.json` 与 `_comparison.json`，三组的 either-correct EX。
+   - `grpo03`：`outputs/sft/grpo/probe_tune_sft.jsonl`、`probe_train.jsonl` 及各自的 `.summary.json`，`grpo/data/sft/train_mixed.jsonl` 的条数。被 `TIMEOUT` 杀掉就原样重提，probe 会续跑。
+2. **按 probe 决定训不训练。** 主要看 train 上的 `prompts_with_a_fix`（8 个样本里至少修对一次的 prompt 占比）：10% 以上（约 360 条）就训练；低于 5% 时信号太少，按计划只报 SFT，把 probe 的数字写成负面结果；中间的情况向用户报告后再定。本机 dev 上是 14%，只能当参考。
+   - `train_mixed.jsonl` 按"奖励不全相同"筛，其中一部分 prompt 没有任何修对的样本，奖励不同只是因为有的样本抄了原句或没输出 SQL（本机 dev 上 mixed 28%、有修对的 14%）。取回 `probe_train.jsonl` 后把这两类分开数，报告给用户。
+   - `03_probe` 只在 T=1.0 下 probe tune。评测采样（`--eval-sampling`）下的 tune 基线还没跑，要另提一个小作业或改脚本；它用来和 GRPO 检查点比，354 条，很便宜。
+3. **训练先跑两组**：默认超参数和 `TEMP=0.7`，按冒烟的每步耗时定 `--time`；其余几组（见"超参数与消融"）看时间再加。单作业 卡数 × `--time` ≤ 16 GPU-hours，同时在跑合计 ≤ 32。
+   - `TEMP=0.7` 提到第一批的理由：本机 dev 上 T=1.0 的每样本修对率 2.3%、执行失败 59%，评测采样下是 5.5%、39%。
+   - 选检查点和超参数用 probe 的每样本修对率（354 × 8 个样本）：tune 只有 354 条错句，`sft/jobs/10` 每条只采一次，1–2 个百分点的差异分不出好坏，那个结果只用于报告。
+4. 每组跑 `sft/jobs/10`、`11`（`SFT_MODEL=checkpoints/grpo_<RUN_NAME>/final SFT_NAME=grpo_<RUN_NAME> SKIP_BASELINES=1`，提交时带 `CONDA_ENVS_PATH`，并在命令行加 `-p ice-gpu --gres=gpu:1 -C HX00` 覆盖头部写死的 H200）。基线三组已由 7390843／7390844 在跑。dev 只在最后跑一次。
+   - 卡型：学期级 ICE 指南要求前后对比的作业用同一卡型。这里的 tune 评测是 T=0.7 采样，代理判断卡型不同相当于换一次随机种子，所以基线用了 `HX00`；用户 2026-11-27 知情，没有要求改。要严格对齐就看基线落在哪种卡，之后的评测钉同一种。
 5. 回收：各组的 `grpo_args.json`、`trainer_state.json`、`completions.jsonl`、tune 的评测与比较 JSON、probe 的 summary、`y1` 的预测与评测；最终检查点的 adapter。远端留什么写回本文件。
 
-## 这次会话在 ICE 上的发现
+## 在 ICE 上的发现
 
 - **greedy 输出随卡型变。** 同一软件环境、同一 batch size，H200（冒烟）与 H100（全量）的前 64 条里，原始输出逐字相同的只有 9 条，提取出的 SQL 相同的 42 条。`y1` 只在同一种卡上可复现：这份 `y1` 以 H100 为准，续跑钉 `-C H100`；以后要与它逐条对齐的 greedy 运行（例如 dev 的 `y1`）也钉同一种卡。报告里写"`y1` 生成一次后固定存档"，不写"可逐位复现"。
 - `sft/jobs/01` 的路径问题没有出现：提交前先建好 `train_databases` 链接（悬空链接让脚本照常下载，解压后链接生效）。
-- CPU 作业不排队；两个 H100／H200 单卡作业提交后一分钟内就开始（周五下午）。
+- CPU 作业不排队。GPU 排队看时段：2026-11-27（周五）下午两个 H100／H200 单卡作业提交后一分钟内就开始；同一天 18:00 之后提交的单卡作业排了 40 分钟以上还没开始（`Priority`）。
 
 ## 上 ICE 仍要注意的坑
 
@@ -123,7 +152,7 @@
 
 用户 2026-11-27 要求：项目做完后提醒删除，执行前让用户确认。
 
-- Windows 本机：conda 环境 `slm-sql`（`conda env remove -n slm-sql`）、`D:\slm-sql-data\`。
+- Windows 本机：conda 环境 `slm-sql`（`conda env remove -n slm-sql`）、`D:\slm-sql-data\`。其中 `D:\slm-sql-data\ice\` 是从 ICE 取回的结果，删之前先确认报告要用的已另存。
 - ICE：整个 `~/scratch/cs7650/project/`（`conda-envs/sql_dev` 是项目环境，`slm-sql-experiment/` 是代码快照、BIRD-train 数据库、输出、检查点）。先确认结果已回收，再用 CPU 作业删：`sbatch -c 2 --mem=4G --time=01:00:00 -o ~/rm-%j.out --wrap 'rm -rf <完整路径>'`。
 - ICE 共用 HF 缓存里的 `cycloneboy/SLM-SQL-0.5B`：用 `hf cache rm`，不用 `rm -rf`。`~/scratch/conda-envs/` 下是研究项目的环境，不动。
 
