@@ -1,9 +1,16 @@
 import argparse
+import hashlib
 import json
+import os
+import signal
 import sqlite3
+import sys
 import time
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
+
+from tqdm import tqdm
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -14,6 +21,54 @@ DEFAULT_REFERENCES = (
     / "bird"
     / "dev_sql_generate_omnisql_bird.json"
 )
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_checkpoint(path):
+    """Read saved results. A damaged final line (job killed mid-write) is cut
+    off; damage earlier in the file stops the run instead of losing data."""
+    finished = {}
+    with path.open("rb+") as file:
+        while True:
+            line_start = file.tell()
+            line = file.readline()
+            if not line:
+                break
+            if not line.strip():
+                continue
+            try:
+                entry = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                if file.read().strip():
+                    raise ValueError(
+                        f"Invalid line before the end of {path}. "
+                        "Inspect it, or rerun with --restart."
+                    )
+                file.seek(line_start)
+                file.truncate()
+                print(f"Removed an incomplete final line from {path}")
+                break
+            record = entry["record"]
+            finished[str(record["id"])] = (entry["kind"], record)
+    return finished
+
+
+def append_checkpoint(path, entries):
+    """Append results and force them to disk."""
+    with path.open("a", encoding="utf-8") as file:
+        for kind, record in entries:
+            file.write(json.dumps(
+                {"kind": kind, "record": record}, ensure_ascii=False
+            ) + "\n")
+        file.flush()
+        os.fsync(file.fileno())
 
 
 def execute_sql(db_path, query, timeout, max_rows):
@@ -66,12 +121,14 @@ def execute_sql(db_path, query, timeout, max_rows):
 
             rows = cursor.fetchmany(max_rows + 1)
 
-            # Never compare incomplete result sets.
+            # Never compare incomplete result sets. An oversized result
+            # counts as an invalid run for this query; evaluation goes on.
             if len(rows) > max_rows:
-                raise RuntimeError(
-                    f"Query returned more than {max_rows} rows. "
-                    "Increase --max-rows and rerun evaluation."
-                )
+                return {
+                    "status": "too_many_rows",
+                    "rows": None,
+                    "error": f"Query returned more than {max_rows} rows.",
+                }
 
             return {
                 "status": "ok",
@@ -106,6 +163,63 @@ def execute_sql(db_path, query, timeout, max_rows):
 
     finally:
         connection.close()
+
+
+def evaluate_one(task):
+    """Score one question. Runs in a worker process.
+
+    Returns ("detail", record) or ("skipped", record). The question is skipped
+    when its reference query cannot be scored.
+    """
+    prediction, reference, db_path, timeout, max_rows = task
+    db_path = Path(db_path)
+
+    # Check the reference first. A broken reference/setup must not
+    # silently become an incorrect model prediction.
+    gold = execute_sql(db_path, reference["sql"], timeout, max_rows)
+
+    # A reference that cannot be scored (timeout, too many rows, an SQL error
+    # such as a missing column, or no SQL) skips this question instead of
+    # stopping the run. BIRD-train has a few broken reference queries.
+    # Database corruption or I/O errors still raise inside execute_sql().
+    if gold["status"] != "ok":
+        return "skipped", {
+            "id": prediction["id"],
+            "db_id": reference["db_id"],
+            "reason": f"reference_{gold['status']}",
+            "error": gold["error"],
+        }
+
+    predicted = execute_sql(
+        db_path, prediction["predicted_sql"], timeout, max_rows
+    )
+
+    correct = (
+        predicted["status"] == "ok"
+        and set(predicted["rows"]) == set(gold["rows"])
+    )
+
+    status = predicted["status"]
+    if status == "ok":
+        status = "correct" if correct else "wrong_result"
+
+    return "detail", {
+        "id": prediction["id"],
+        "db_id": reference["db_id"],
+        "question": reference["question"],
+        "predicted_sql": prediction["predicted_sql"],
+        "reference_sql": reference["sql"],
+        "correct": correct,
+        "status": status,
+        "error": predicted["error"],
+        "predicted_row_count": (
+            len(predicted["rows"])
+            if predicted["rows"] is not None
+            else None
+        ),
+        "reference_row_count": len(gold["rows"]),
+        "hit_token_limit": prediction["hit_token_limit"],
+    }
 
 
 def main():
@@ -145,13 +259,35 @@ def main():
         "--max-rows",
         type=int,
         default=100000,
-        help="Abort if a query exceeds this result-size limit.",
+        help="A query returning more rows counts as too_many_rows.",
+    )
+    parser.add_argument(
+        "--save-every",
+        type=int,
+        default=300,
+        help="Save progress after this many questions (default: 300).",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=int(os.environ.get("SLURM_CPUS_PER_TASK", os.cpu_count() or 1)),
+        help=(
+            "Parallel worker processes, each running one question's queries "
+            "(default: the job's CPU count). Use 1 for the old serial behaviour."
+        ),
+    )
+    parser.add_argument(
+        "--restart",
+        action="store_true",
+        help="Ignore saved progress and evaluate every question again.",
     )
 
     args = parser.parse_args()
 
-    if args.timeout <= 0 or args.max_rows <= 0:
-        parser.error("--timeout and --max-rows must be positive.")
+    if min(args.timeout, args.max_rows, args.save_every, args.workers) <= 0:
+        parser.error(
+            "--timeout, --max-rows, --save-every and --workers must be positive."
+        )
 
     # Load references and index them by ID, not file position.
     with args.references.open(encoding="utf-8") as file:
@@ -198,79 +334,158 @@ def main():
         if not db_path.is_file():
             raise FileNotFoundError(f"Database not found: {db_path}")
 
-    details = []
-    skipped_references = []
+    # ---------- Saved progress (resume) ----------
+    # Results are appended to <output>.partial.jsonl every --save-every
+    # questions. A rerun with the same inputs skips the saved questions.
+    checkpoint_path = args.output.with_name(args.output.name + ".partial.jsonl")
+    checkpoint_meta_path = args.output.with_name(
+        args.output.name + ".partial.meta.json"
+    )
+    # Anything that changes the scores must match before resuming.
+    run_settings = {
+        "predictions_sha256": sha256_file(args.predictions),
+        "references_sha256": sha256_file(args.references),
+        "db_root": str(args.db_root.resolve()),
+        "timeout": args.timeout,
+        "max_rows": args.max_rows,
+    }
 
-    for index, prediction in enumerate(predictions, start=1):
-        question_id = str(prediction["id"])
-        reference = references[question_id]
+    if args.restart:
+        for path in (checkpoint_path, checkpoint_meta_path):
+            if path.exists():
+                path.unlink()
 
-        db_id = reference["db_id"]
-        db_path = args.db_root / db_id / f"{db_id}.sqlite"
-
-        # Check the reference first. A broken reference/setup must not
-        # silently become an incorrect model prediction.
-        gold = execute_sql(
-            db_path,
-            reference["sql"],
-            args.timeout,
-            args.max_rows,
+    finished = {}
+    if checkpoint_path.exists():
+        saved_settings = (
+            json.loads(checkpoint_meta_path.read_text(encoding="utf-8"))
+            if checkpoint_meta_path.exists()
+            else None
         )
-
-        if gold["status"] == "timeout":
-            skipped_references.append({
-                "id": prediction["id"],
-                "db_id": db_id,
-                "reason": "reference_timeout",
-                "error": gold["error"],
-            })
-            print(f"Skipping ID={question_id}: reference query timed out")
-            continue
-
-        if gold["status"] != "ok":
-            raise RuntimeError(
-                f"Reference SQL failed for ID {question_id}: "
-                f"{gold['status']} — {gold['error']}"
+        if saved_settings != run_settings:
+            raise ValueError(
+                f"Saved progress in {checkpoint_path} was made with different "
+                "inputs or settings. Rerun with --restart to discard it."
             )
+        finished = load_checkpoint(checkpoint_path)
+        unknown = set(finished) - set(prediction_ids)
+        if unknown:
+            raise ValueError(
+                f"Saved progress has IDs not in the predictions, e.g. "
+                f"{sorted(unknown)[:3]}. Rerun with --restart."
+            )
+        print(f"Resuming: {len(finished)} of {len(predictions)} "
+              "questions already evaluated.")
+    else:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        checkpoint_meta_path.write_text(
+            json.dumps(run_settings, indent=2), encoding="utf-8"
+        )
 
-        predicted = execute_sql(
-            db_path,
-            prediction.get("predicted_sql"),
+    pending = []
+
+    def save_pending():
+        if pending:
+            append_checkpoint(checkpoint_path, pending)
+            for kind, record in pending:
+                finished[str(record["id"])] = (kind, record)
+            pending.clear()
+
+    # Slurm sends SIGTERM at the time limit. Turn it into a normal exit so
+    # the "finally" below saves the questions finished since the last save.
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+
+    remaining = [
+        prediction for prediction in predictions
+        if str(prediction["id"]) not in finished
+    ]
+    status_tally = Counter(
+        record["status"]
+        for kind, record in finished.values()
+        if kind == "detail"
+    )
+
+    # Only the fields a worker needs, so little data crosses processes.
+    tasks = []
+    for prediction in remaining:
+        reference = references[str(prediction["id"])]
+        db_id = reference["db_id"]
+        tasks.append((
+            {
+                "id": prediction["id"],
+                "predicted_sql": prediction.get("predicted_sql"),
+                "hit_token_limit": prediction.get("hit_token_limit", False),
+            },
+            {
+                "db_id": db_id,
+                "sql": reference["sql"],
+                "question": reference.get("question", ""),
+            },
+            str(args.db_root / db_id / f"{db_id}.sqlite"),
             args.timeout,
             args.max_rows,
+        ))
+
+    workers = max(1, min(args.workers, len(tasks)))
+    print(f"Evaluating {len(tasks)} questions with {workers} worker(s).")
+
+    progress = tqdm(
+        total=len(predictions),
+        initial=len(predictions) - len(remaining),
+        desc="Evaluating",
+        unit="query",
+        mininterval=5,      # fewer lines when written to a Slurm log
+    )
+
+    def record_result(kind, record):
+        pending.append((kind, record))
+        if kind == "skipped":
+            tqdm.write(
+                f"Skipping ID={record['id']}: {record['reason']} "
+                f"({record['error']})"
+            )
+        else:
+            status_tally[record["status"]] += 1
+        progress.update(1)
+        progress.set_postfix(
+            correct=status_tally["correct"],
+            wrong=status_tally["wrong_result"],
+            error=status_tally["sql_error"],
+            refresh=False,
         )
+        if len(pending) >= args.save_every:
+            save_pending()
 
-        correct = (
-            predicted["status"] == "ok"
-            and set(predicted["rows"]) == set(gold["rows"])
-        )
+    pool = None
+    try:
+        if workers == 1:
+            for task in tasks:
+                record_result(*evaluate_one(task))
+        else:
+            # Each worker runs the gold and predicted query for one question.
+            # Results arrive in completion order; the final file is re-sorted.
+            pool = ProcessPoolExecutor(max_workers=workers)
+            futures = [pool.submit(evaluate_one, task) for task in tasks]
+            for future in as_completed(futures):
+                record_result(*future.result())
+    finally:
+        # Runs on success, on an error, and on Slurm's SIGTERM.
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+        save_pending()
+        progress.close()
 
-        status = predicted["status"]
-        if status == "ok":
-            status = "correct" if correct else "wrong_result"
-
-        details.append({
-            "id": prediction["id"],
-            "db_id": db_id,
-            "question": reference.get("question", ""),
-            "predicted_sql": prediction.get("predicted_sql"),
-            "reference_sql": reference["sql"],
-            "correct": correct,
-            "status": status,
-            "error": predicted["error"],
-            "predicted_row_count": (
-                len(predicted["rows"])
-                if predicted["rows"] is not None
-                else None
-            ),
-            "reference_row_count": len(gold["rows"]),
-            "hit_token_limit": prediction.get("hit_token_limit", False),
-        })
-
-        print(
-            f"[{index}/{len(predictions)}] "
-            f"ID={question_id} | {status}"
-        )
+    # Rebuild the results in prediction order from everything saved.
+    details = [
+        finished[example_id][1]
+        for example_id in prediction_ids
+        if finished[example_id][0] == "detail"
+    ]
+    skipped_references = [
+        finished[example_id][1]
+        for example_id in prediction_ids
+        if finished[example_id][0] == "skipped"
+    ]
 
     correct_count = sum(record["correct"] for record in details)
     total = len(details)
@@ -292,7 +507,9 @@ def main():
     }
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
+    # Write to a temporary file first so a crash never leaves half a JSON.
+    temporary_output = args.output.with_name(args.output.name + ".tmp")
+    temporary_output.write_text(
         json.dumps(
             {
                 "summary": {
@@ -308,6 +525,11 @@ def main():
         ),
         encoding="utf-8",
     )
+    temporary_output.replace(args.output)
+
+    # The final file now holds everything; the saved progress is not needed.
+    checkpoint_path.unlink()
+    checkpoint_meta_path.unlink()
 
     print(f"\nExecution accuracy: {correct_count}/{total} = {accuracy:.2f}%")
     print(f"Saved evaluation to: {args.output}")
