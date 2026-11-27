@@ -4,3 +4,4 @@
 /dev_databases
 generate/__pycache__
 /slurm/logs
+/checkpoints
