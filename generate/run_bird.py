@@ -7,6 +7,7 @@ import transformers
 from tqdm import tqdm
 
 from generate.run_model import (
+    GENERATION_VERSION,
     MODEL_NAME,
     MAX_NEW_TOKENS,
     load_model,
@@ -164,7 +165,7 @@ def main():
             "torch_version": torch.__version__,
             "transformers_version": transformers.__version__,
             "batch_size": args.batch_size,
-            "generation_version": "batched-v1",
+            "generation_version": GENERATION_VERSION,
         }
 
         for key, expected in expected_settings.items():
@@ -240,6 +241,9 @@ def main():
         "max_new_tokens": MAX_NEW_TOKENS,
         "torch_version": torch.__version__,
         "transformers_version": transformers.__version__,
+        # Both are checked when resuming (see expected_settings above).
+        "batch_size": args.batch_size,
+        "generation_version": GENERATION_VERSION,
     }
 
     metadata_path.write_text(

@@ -9,6 +9,7 @@ from tqdm import tqdm
 from transformers import GenerationConfig
 
 from generate.run_model import (
+    GENERATION_VERSION,
     MODEL_NAME,
     MAX_NEW_TOKENS,
     load_model,
@@ -418,7 +419,7 @@ def main():
             else "fresh-repair-v2"
         ),
         "batch_size": args.batch_size,
-        "generation_version": "batched-v1",
+        "generation_version": GENERATION_VERSION,
     }
 
     if metadata_path.exists():

@@ -1,7 +1,10 @@
 /data
 /outputs
-/__pycache__
+__pycache__/
 /dev_databases
 generate/__pycache__
 /slurm/logs
+/train_databases
 /checkpoints
+/sft/data
+/grpo/data

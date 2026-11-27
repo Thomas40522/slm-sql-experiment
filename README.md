@@ -54,3 +54,44 @@ Compare them against the initial generation result
 ```
 sh compare.sh
 ```
+
+## GRPO on the repair turn (branch `grpo`)
+
+Reinforcement learning on the second call, starting from the SFT LoRA. It uses
+the oracle-repair prompt of the SFT pipeline (`generate/oracle_prompt.py`): the
+model sees its wrong first query and that query's execution result, then writes
+a diagnosis and a new query. Reward: `r(y2) + alpha * (r(y2) - r(y1)) - lam * copied - no_sql`
+(`grpo/reward.py`).
+
+Needs SFT steps 01-05 first (BIRD-train databases, greedy drafts, their
+evaluation, `wrong_drafts.jsonl`). Run everything from the repository root.
+
+```
+# 1. Training and tuning prompts from the wrong greedy drafts
+python -m grpo.build_dataset \
+  --drafts sft/data/sft/wrong_drafts.jsonl \
+  --db-root train_databases --output-dir grpo/data/sft
+
+# 2. Optional: keep the prompts where 8 samples of the SFT model do not all
+#    get the same reward (the others give GRPO no signal)
+python -m grpo.probe --model checkpoints/sft_lora/final \
+  --data grpo/data/sft/train.jsonl --db-root train_databases \
+  --output outputs/grpo/probe_train.jsonl \
+  --write-mixed grpo/data/sft/train_mixed.jsonl
+
+# 3. Train
+python -m train.grpo --init-adapter checkpoints/sft_lora/final \
+  --train-file grpo/data/sft/train_mixed.jsonl \
+  --eval-file grpo/data/sft/tune.jsonl \
+  --db-root train_databases --output-dir checkpoints/grpo
+
+# 4. Evaluate like the SFT model (sft/jobs/10 and 11)
+SFT_MODEL=checkpoints/grpo/final SFT_NAME=grpo SKIP_BASELINES=1 sbatch sft/jobs/10_tune_eval.sbatch
+```
+
+`checkpoints/grpo/final` holds only the GRPO adapter; its base is
+`checkpoints/grpo/init_merged` (base model + SFT adapter), so keep the two
+together. Training writes every sampled query with its reward to
+`checkpoints/grpo/completions.jsonl`.
+
+Tests for the reward: `python -m unittest tests.test_grpo_reward -v`

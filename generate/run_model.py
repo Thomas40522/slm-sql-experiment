@@ -14,6 +14,10 @@ from transformers import (
 
 MODEL_NAME = "cycloneboy/SLM-SQL-0.5B"
 MAX_NEW_TOKENS = 1024
+# Stored in run metadata; a run can only be resumed by the same version.
+# v2: generation no longer falls back to the model's own sampling defaults
+# (see generate_responses), so greedy decoding is really greedy.
+GENERATION_VERSION = "batched-v2"
 OUTPUT_PATH = Path(__file__).parent / "outputs" / "prediction.json"
 
 # A small built-in example lets us test without downloading BIRD yet.
@@ -117,6 +121,8 @@ def generate_responses(
     max_new_tokens=MAX_NEW_TOKENS,
     skip_special_tokens=True,
     chat_template_kwargs=None,
+    top_k=None,
+    repetition_penalty=None,
 ):
     """Generate one response for each prompt in a batch.
 
@@ -178,10 +184,29 @@ def generate_responses(
         use_cache=True,
     )
 
+    if do_sample:
+        # Unless given, sampling keeps the model's own top-k and repetition
+        # penalty (what earlier sampled runs used); temperature and top-p are
+        # the arguments. top_k=0 turns top-k off.
+        defaults = model.generation_config
+        config.top_k = defaults.top_k if top_k is None else top_k
+        config.repetition_penalty = (
+            defaults.repetition_penalty
+            if repetition_penalty is None
+            else repetition_penalty
+        )
+
     with torch.inference_mode():
+        # use_model_defaults=False: without it, transformers >= 4.50 replaces
+        # every field left at the library default with the value from the
+        # model's own generation_config.json. SLM-SQL ships do_sample=True,
+        # temperature=0.7, top_p=0.8, so do_sample=False silently became
+        # sampling, and a requested temperature or top_p of 1.0 became 0.7 or
+        # 0.8. With the flag, the config above is used exactly as written.
         outputs = model.generate(
             **inputs,
             generation_config=config,
+            use_model_defaults=False,
         )
 
     generated_rows = outputs[:, input_width:].cpu().tolist()
