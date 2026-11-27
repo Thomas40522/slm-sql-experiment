@@ -24,8 +24,13 @@ WORKERS="${SLURM_CPUS_PER_TASK:-8}"
 SFT_NAME="${SFT_NAME:-sft}"
 arms=(fresh oracle_base "oracle_${SFT_NAME}")
 
+# SKIP_BASELINES=1: score only the fine-tuned arm; fresh and oracle_base keep
+# their earlier scores but are still compared below.
+to_score=("${arms[@]}")
+if [ "${SKIP_BASELINES:-0}" = "1" ]; then to_score=("oracle_${SFT_NAME}"); fi
+
 # evaluate.py uses every core in the job, so the arms go one after another.
-for arm in "${arms[@]}"; do
+for arm in "${to_score[@]}"; do
   python utils/evaluate.py \
     --predictions "$OUT/tune_${arm}.jsonl" \
     --references "$TRAIN_REFS" \

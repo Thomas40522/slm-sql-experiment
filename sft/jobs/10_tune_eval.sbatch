@@ -6,6 +6,7 @@
 #   oracle_sft   fine-tuned model, same prompt (after SFT)
 # Correct first attempts pass through, so each output covers every question.
 # Another checkpoint:  SFT_MODEL=checkpoints/slm_sft/checkpoint-400 SFT_NAME=ckpt400 sbatch ...
+# Only the new model (baselines already done):  add SKIP_BASELINES=1
 #
 # Submit from the repository root:  sbatch sft/jobs/10_tune_eval.sbatch
 # Settings (MODEL, TAG, ...) come from sft/config.sh.
@@ -31,9 +32,13 @@ SFT_NAME="${SFT_NAME:-sft}"
 common=(--predictions "$OUT/tune_greedy.jsonl" --evaluation "$OUT/tune_greedy_eval.json"
         --batch-size "$GEN_BATCH")
 
-python -u -m generate.run_regenerate --mode fresh --model "$MODEL" "${common[@]}" \
-  --output "$OUT/tune_fresh.jsonl"
-python -u -m generate.run_regenerate --mode oracle_repair --model "$MODEL" "${common[@]}" \
-  --db-root "$TRAIN_DB" --output "$OUT/tune_oracle_base.jsonl"
+# SKIP_BASELINES=1: only the fine-tuned arm (fresh and oracle_base are already
+# done and do not depend on the fine-tuned model).
+if [ "${SKIP_BASELINES:-0}" != "1" ]; then
+  python -u -m generate.run_regenerate --mode fresh --model "$MODEL" "${common[@]}" \
+    --output "$OUT/tune_fresh.jsonl"
+  python -u -m generate.run_regenerate --mode oracle_repair --model "$MODEL" "${common[@]}" \
+    --db-root "$TRAIN_DB" --output "$OUT/tune_oracle_base.jsonl"
+fi
 python -u -m generate.run_regenerate --mode oracle_repair --model "$SFT_MODEL" "${common[@]}" \
   --db-root "$TRAIN_DB" --output "$OUT/tune_oracle_${SFT_NAME}.jsonl"

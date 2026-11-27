@@ -6,15 +6,23 @@ diagnosis + corrected SQL), not on the long schema prompt.
 
 Full fine-tune (SLM-SQL-0.5B):
   python -m train.sft --model <slm-sql checkpoint> --output-dir checkpoints/slm_sft
-LoRA (CodeLlama-7B):
-  python -m train.sft --model codellama/CodeLlama-7b-Instruct-hf --lora \
-    --learning-rate 1e-4 --output-dir checkpoints/codellama_sft
+LoRA (small checkpoints, e.g. SLM-SQL-0.5B or CodeLlama-7B):
+  python -m train.sft --model cycloneboy/SLM-SQL-0.5B --lora \
+    --learning-rate 1e-4 --output-dir checkpoints/sft_lora
 SQL-only ablation: add --train-file sft/data/train_sqlonly.jsonl
                    --eval-file sft/data/tune_sqlonly.jsonl
 
-The final model is written to <output-dir>/final as a full model (LoRA
-adapters are merged), so generate/run_regenerate.py --model can load it.
-To merge an intermediate LoRA checkpoint for evaluation:
+Saved results:
+  full fine-tune  <output-dir>/final is a full model.
+  --lora          <output-dir>/final holds only the LoRA adapter (a few MB to
+                  a few hundred MB) plus the tokenizer. generate/run_model.py
+                  loads an adapter folder directly (base model + adapter), so
+                  run_regenerate.py --model <output-dir>/final works unchanged.
+                  Add --merge-final to also write a full merged model to
+                  <output-dir>/final_merged.
+Intermediate checkpoints hold only the weights (no optimizer state) unless
+--no-save-only-model is given; train/sft.py does not resume from them anyway.
+To merge an intermediate LoRA checkpoint into a full model:
   python -m train.sft --model <base> --merge <output-dir>/checkpoint-400
 """
 
@@ -88,7 +96,17 @@ def main():
     parser.add_argument("--max-length", type=int, default=4096)
     parser.add_argument("--eval-steps", type=int, default=200)
     parser.add_argument("--lora", action="store_true", help="Train LoRA adapters.")
-    parser.add_argument("--lora-r", type=int, default=16)
+    parser.add_argument("--lora-r", type=int, default=16, help="LoRA rank.")
+    parser.add_argument("--lora-alpha", type=int, default=None,
+                        help="LoRA scaling alpha (default: 2 x rank).")
+    parser.add_argument("--lora-dropout", type=float, default=0.05)
+    parser.add_argument("--merge-final", action="store_true",
+                        help="With --lora: also save a full merged model to "
+                             "<output-dir>/final_merged.")
+    parser.add_argument("--save-only-model", action=argparse.BooleanOptionalAction,
+                        default=True,
+                        help="Checkpoints without optimizer state (much smaller). "
+                             "Default: on.")
     parser.add_argument("--seed", type=int, default=6604)
     parser.add_argument("--merge", help="Only merge this LoRA checkpoint into --model.")
     args = parser.parse_args()
@@ -124,6 +142,7 @@ def main():
         save_strategy="steps",
         save_steps=args.eval_steps,
         save_total_limit=5,
+        save_only_model=args.save_only_model,
         logging_steps=20,
         report_to="none",
         seed=args.seed,
@@ -133,7 +152,9 @@ def main():
     if args.lora:
         from peft import LoraConfig
         peft_config = LoraConfig(
-            r=args.lora_r, lora_alpha=2 * args.lora_r, lora_dropout=0.05,
+            r=args.lora_r,
+            lora_alpha=args.lora_alpha or 2 * args.lora_r,
+            lora_dropout=args.lora_dropout,
             target_modules="all-linear", task_type="CAUSAL_LM",
         )
 
@@ -148,15 +169,20 @@ def main():
     trainer.train()
 
     final_dir = args.output_dir / "final"
-    model = trainer.model
-    if args.lora:
-        model = model.merge_and_unload()
-    model.save_pretrained(final_dir)
+    # With --lora, trainer.model is a PEFT model: this saves only the adapter.
+    trainer.model.save_pretrained(final_dir)
     tokenizer.save_pretrained(final_dir)
     (final_dir / "sft_args.json").write_text(
         json.dumps({k: str(v) for k, v in vars(args).items()}, indent=2)
     )
-    print(f"Final model saved to {final_dir}")
+    kind = "LoRA adapter" if args.lora else "Final model"
+    print(f"{kind} saved to {final_dir}")
+
+    if args.lora and args.merge_final:
+        merged_dir = args.output_dir / "final_merged"
+        trainer.model.merge_and_unload().save_pretrained(merged_dir)
+        tokenizer.save_pretrained(merged_dir)
+        print(f"Merged full model saved to {merged_dir}")
 
 
 if __name__ == "__main__":

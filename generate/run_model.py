@@ -33,7 +33,12 @@ CREATE TABLE students (
 # ---------- Load the model ----------
 
 def load_model(model_name=MODEL_NAME, attn_implementation="sdpa"):
-    """Load a Hugging Face model ID or a local checkpoint directory."""
+    """Load a Hugging Face model ID or a local checkpoint directory.
+
+    A LoRA adapter folder (it has adapter_config.json, e.g. the output of
+    train/sft.py --lora) is loaded as its base model plus the adapter, merged
+    in memory, so the rest of the code sees an ordinary model.
+    """
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     if device == "cuda":
@@ -47,17 +52,32 @@ def load_model(model_name=MODEL_NAME, attn_implementation="sdpa"):
 
     print(f"Loading {model_name} on {device}...")
 
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    adapter_config = Path(model_name) / "adapter_config.json"
+    base_name = model_name
+    if adapter_config.is_file():
+        base_name = json.loads(adapter_config.read_text(encoding="utf-8"))[
+            "base_model_name_or_path"
+        ]
+        print(f"LoRA adapter on base model {base_name}")
+
+    # train/sft.py saves the tokenizer next to the adapter; fall back to the base.
+    has_tokenizer = (Path(model_name) / "tokenizer_config.json").is_file()
+    tokenizer = AutoTokenizer.from_pretrained(
+        model_name if has_tokenizer or base_name == model_name else base_name
+    )
     tokenizer.padding_side = "left"
 
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
 
     model = AutoModelForCausalLM.from_pretrained(
-        model_name,
+        base_name,
         dtype=dtype,
         attn_implementation=attn_implementation,
     )
+    if base_name != model_name:
+        from peft import PeftModel  # only needed for adapter folders
+        model = PeftModel.from_pretrained(model, model_name).merge_and_unload()
     model.to(device)
     model.eval()
 
