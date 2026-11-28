@@ -31,6 +31,13 @@ Example:
 Batch layout: --batch-size counts completions per forward pass and
 --grad-accum forward passes make one update, so one update uses
 batch-size * grad-accum / num-generations prompts (8 * 4 / 8 = 4 by default).
+
+Non-finite gradients. If the backward pass of one forward pass (one prompt's
+completions) leaves a gradient that is NaN or infinite, that forward pass is
+dropped: the gradients accumulated before it are restored and the update goes
+on with the rest. The first few such batches are saved to
+<output-dir>/nan_batches for inspection, and the total is printed at the end.
+Without this, one NaN gradient turns every weight into NaN at the next step.
 """
 
 import argparse
@@ -155,6 +162,71 @@ def check_sampling(model, trainer, args):
     print(f"Sampling settings used for generation: {actual}")
     if actual != expected:
         raise SystemExit(f"Sampling settings differ from the requested {expected}.")
+
+
+def make_guarded_trainer(trainer_class):
+    """Return a GRPOTrainer subclass that drops a forward pass whose gradients
+    are not finite (see the module docstring)."""
+    import torch
+
+    class GuardedGRPOTrainer(trainer_class):
+        nan_dropped = 0
+        nan_saved_limit = 5
+
+        def _compute_loss(self, model, inputs):
+            self._guard_inputs = inputs
+            return super()._compute_loss(model, inputs)
+
+        def training_step(self, model, inputs, num_items_in_batch=None):
+            params = [p for p in model.parameters() if p.requires_grad]
+            before = [None if p.grad is None else p.grad.clone() for p in params]
+
+            loss = super().training_step(model, inputs, num_items_in_batch)
+
+            total = loss.detach().float()
+            for param in params:
+                if param.grad is not None:
+                    total = total + param.grad.sum()
+            if torch.isfinite(total):
+                return loss
+
+            self.nan_dropped += 1
+            update = self.state.global_step + 1
+            bad = [
+                name for name, param in model.named_parameters()
+                if param.grad is not None and not torch.isfinite(param.grad).all()
+            ]
+            print(f"Non-finite gradient in update {update}: loss={loss.item()}, "
+                  f"{len(bad)} parameter tensors affected. Dropping this forward "
+                  f"pass ({self.nan_dropped} dropped so far).", flush=True)
+
+            if self.nan_dropped <= self.nan_saved_limit:
+                folder = Path(self.args.output_dir) / "nan_batches"
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / f"update{update}_drop{self.nan_dropped}.pt"
+                torch.save({
+                    "update": update,
+                    "loss": loss.detach().float().cpu(),
+                    "bad_params": bad,
+                    "inputs": {
+                        key: value.detach().cpu()
+                        for key, value in self._guard_inputs.items()
+                        if torch.is_tensor(value)
+                    },
+                    "num_items_in_batch": self._guard_inputs.get("num_items_in_batch"),
+                    "lora": {
+                        name: param.detach().cpu()
+                        for name, param in model.named_parameters()
+                        if param.requires_grad
+                    },
+                }, path)
+                print(f"Saved the batch and the LoRA weights to {path}", flush=True)
+
+            for param, grad in zip(params, before):
+                param.grad = grad
+            return torch.zeros_like(loss)
+
+    return GuardedGRPOTrainer
 
 
 def main():
@@ -308,7 +380,7 @@ def main():
         target_modules="all-linear", task_type="CAUSAL_LM",
     )
 
-    trainer = GRPOTrainer(
+    trainer = make_guarded_trainer(GRPOTrainer)(
         model=model,
         reward_funcs=reward_funcs,
         args=config,
@@ -338,6 +410,7 @@ def main():
         print(f"Peak GPU memory: {torch.cuda.max_memory_allocated() / 2**30:.1f} GiB")
     if scorer.pool_restarts:
         print(f"Reward worker pool restarted {scorer.pool_restarts} time(s).")
+    print(f"Forward passes dropped for non-finite gradients: {trainer.nan_dropped}")
 
     final_dir = args.output_dir / "final"
     trainer.model.save_pretrained(final_dir)       # the GRPO adapter only
