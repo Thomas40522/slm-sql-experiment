@@ -8,7 +8,6 @@
 1. **看本机后备运行 `default_local`**（PID 44784，2026-11-29 00:11 EST 由用户启动，见"本机后备运行"一节）：进程还在不在、到第几步、内存有没有涨、有没有 `Non-finite`／`out of memory`／`Traceback`。预计 11-29 06:00–08:00 EST 前后结束。跑完后按 ICE 那组的"作业结束后"同样处理：记丢弃数、耗时、峰值显存、`All reward functions returned None` 次数、第 200、400 步的 tune 指标，再对 `final` 做 tune probe（T=1.0 和 `--eval-sampling` 各一遍，命令照 `grpo/jobs/03_probe.sbatch` 的 tune 段）。注意 `grpo/probe.py` 没有 `--cuda-memory-fraction`、`--generation-chunk`、`--sdpa-repeat-kv`，默认每批 4 个 prompt × 8 = 32 条序列，本机直接跑很可能踩到同样的显存外溢／溢出：要么先给 probe 加这几个选项并冒烟，要么等 ICE 恢复后在 ICE 上跑。本机 GPU 此时被排队的 `t07_local` 占着（见下一条）。
 2. **看排队的 `t07_local`**（见"本机后备运行"的"排队"一条）：`logs/queue_t07_local.log` 写了有没有启动；启动了就和 `default_local` 一样盯进度、内存和报错，预计再跑 6–7.5 h。
 3. **查两个 ICE 作业**（7406891、7406892）：第一条命令 `ssh ice 'sacct -j 7406891,7406892 -X -o JobID,JobName%10,State,Start,Elapsed,Timelimit,ExitCode,NodeList'`。2026-11-28 16:09 EST 提交，22:27 还在排队，原因是全集群停摆（见"在 ICE 上的发现"）；23:40–00:00 和 11-29 01:22–01:26 登录节点一直 `Connection closed` 或超时，没查到新状态；11-29 上午仍连不上或仍停摆，就建议用户给 PACE support 发工单。跑完后从"接下来的顺序"第 3 步的"作业结束后"开始做。本机这组先跑完的话，ICE 的 7406891 要不要取消，问用户；`t07_local` 与 7406892 的关系相同。
-4. **本文件在 `71f5c7c` 之后的修改还没提交**：问用户要不要提交并推送。
 
 NaN 的根因还没找到，见"NaN 梯度"一节。
 
@@ -21,7 +20,7 @@ NaN 的根因还没找到，见"NaN 梯度"一节。
 
 ## 当前状态
 
-- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 推到 `71f5c7c`；以后推送前仍先问用户。工作区里只有本文件在 `71f5c7c` 之后的修改没提交。
+- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 推到本文件的最新提交；以后推送前仍先问用户。工作区没有未提交的跟踪文件。
 - ICE 上的快照是 `206a508`（远端 `.git-commit` 记着提交号，2026-11-28 上传，`train/grpo.py` 等 4 个文件的 md5 与本地提交一致）。7387197–7387496 是在 `3859528` 加工作区脚本的状态下提交的，脚本内容与 `a4c9c37` 逐字相同；7390843–7390845 和 7394631–7394633 是在 `d652b80` 快照下提交的；7406891、7406892 是在 `206a508` 快照下提交的。
 - 仓库根目录的 `Final Report Experiment Plan….docx` 未跟踪，不提交。
 
