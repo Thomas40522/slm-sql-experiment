@@ -1,6 +1,6 @@
 # GRPO 分支交接（Method 2 stage 2）
 
-只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 15:05 EST（第十一次会话收尾：本机 tune probe 与 tune 评测都跑完；用户选 `t07_local` 上 dev，**dev 最终评测正在本机后台跑**，见下；ICE 13:13 连试 2 次超时）。
+只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 15:40 EST（第十二次会话：dev 最终评测在本机跑完并汇总，见下；ICE 15:35 连试 3 次超时，两个作业状态未知）。
 
 **本机 tune probe 已完成**（`D:\slm-sql-data\local_run\slm-sql-experiment\run_probe_local.ps1`，11:02 启动，13:00 `all probes finished`，6 次退出码都是 0，每次约 19–20 min，峰值显存 3.9 GiB）。每次 tune 354 条 × 8 个样本，`--batch-prompts 2 --cuda-memory-fraction 0.8 --sdpa-repeat-kv`。输出（相对运行目录）：`outputs/sft/grpo/probe_tune_sft_local{,_evalsampling}.jsonl`、`outputs/grpo_default_local/probe_tune{,_evalsampling}.jsonl`、`outputs/grpo_t07_local/probe_tune{,_evalsampling}.jsonl`；日志 `logs/probe_*.{out,err}`、`logs/probe_local.log`。
 
@@ -33,26 +33,29 @@
 - 与本机 SFT 的不一致对：`default_local` 只它修对 16、只 SFT 修对 8（符号检验双侧 p ≈ 0.15）；`t07_local` 15 对 9（p ≈ 0.31）。同一 SFT 检查点 ICE 与本机差 6 题。每条只采一次，噪声比 probe（8 个样本）大；两组谁高与 probe 的排序相反，说明这里分不出两组。
 - 冒烟输出在 `D:\slm-sql-data\smoke\regen_local\`（最长 16 条，17 s），可删。
 
-**正在跑：dev 最终评测**（用户 2026-11-29 决定：本机 5080，检查点 `t07_local`，全套五组；dev 只跑这一次）。脚本 `D:\slm-sql-data\local_run\dev_eval_local.sh`，13:50 由代理在 Claude Code 会话里以后台 bash 启动；GPU 步骤经包装 `D:\slm-sql-data\local_run\gpu_cap.py`（`set_per_process_memory_fraction(0.8)` 后 `runpy` 调指定模块）。所有组共用同一份本机 greedy `y1`，`--batch-size 16`，修复是 T=0.7、top_p=0.95、seed 6604。参考答案与数据库：运行目录 `data/bird/dev_sql_generate_omnisql_bird.json`（从仓库 `data/bird/` 拷来，sha256 一致）、`D:\slm-sql-data\bird\dev_databases`。
+**dev 最终评测已完成**（用户 2026-11-29 决定：本机 5080，检查点 `t07_local`，全套五组；**dev 只跑这一次，不再重跑**）。脚本 `D:\slm-sql-data\local_run\dev_eval_local.sh`，13:50 启动，15:18 `all done`，退出码 0，峰值显存 5.0 GiB。GPU 步骤经包装 `D:\slm-sql-data\local_run\gpu_cap.py`（`set_per_process_memory_fraction(0.8)` 后 `runpy` 调指定模块）。所有组共用同一份本机 greedy `y1`，`--batch-size 16`，修复是 T=0.7、top_p=0.95、seed 6604，每条错句采一次。参考答案与数据库：运行目录 `data/bird/dev_sql_generate_omnisql_bird.json`（从仓库 `data/bird/` 拷来，sha256 一致）、`D:\slm-sql-data\bird\dev_databases`。
 
-| 步骤 | 模型 | 状态（15:01 EST） | 结果 |
-|---|---|---|---|
-| `y1` greedy（`run_bird --split dev --limit 0`） | 基座 `cycloneboy/SLM-SQL-0.5B` | 完成，28 min | EX 38.45%（589／1532）；错 943：`wrong_result` 554、`sql_error` 386、`missing_sql` 3 |
-| `fresh` | 基座 | 完成，26 min（全部 1532 题重生成） | 修对 112、regression 161；新查询 EX 35.25%，either-correct 45.76% |
-| `oracle_base` | 基座 | 14:47 开始，15:01 写到 1357／1532 行 | — |
-| `oracle_sft` | `checkpoints/sft_lora/final` | 排队 | — |
-| `oracle_grpo_t07_local` | `checkpoints/grpo_t07_local/final` | 排队 | — |
+`y1`（基座 `cycloneboy/SLM-SQL-0.5B` greedy）：EX 38.45%（589／1532）；错 943 = `wrong_result` 554、`sql_error` 386、`missing_sql` 3。
 
-- 预计 15:40 EST 前后 `logs/dev_eval_local.log` 出现 `all done`（oracle 各组约 16 min 生成 + 1 min 打分）。峰值显存 5.0 GiB。
-- dev 有 2 题（id 518、701）在 `dev_greedy_eval.json` 的 `skipped_references` 里，所以分母是 1532；原因还没看（多半是参考 SQL 跑不出来），报告时说明。
+| 组 | 模型 | 修对／943 | regression | 新查询 EX | either-correct EX | 抄原句（逐字相同） | 修对：`wrong_result`／`sql_error` |
+|---|---|---|---|---|---|---|---|
+| `fresh` | 基座，全部 1532 题重生成 | 112（11.88%） | 161 | 35.25% | 45.76% | 24 | 72／39（另 `missing_sql` 1） |
+| `oracle_base` | 基座 | 58（6.15%） | 0 | 42.23% | 42.23% | 295 | 41／17 |
+| `oracle_sft` | `checkpoints/sft_lora/final` | 109（11.56%） | 0 | 45.56% | 45.56% | 14 | 69／40 |
+| `oracle_grpo_t07_local` | `checkpoints/grpo_t07_local/final` | 129（13.68%） | 0 | 46.87% | 46.87% | 3 | 83／46 |
+
+- oracle 组只改错句，所以新查询 EX = either-correct EX、regression 恒为 0；`fresh` 是对全部题重生成，新查询 EX 低于 `y1`（净 −3.2 pp），either-correct 只在知道哪句对的前提下成立。按计划的硬规则，oracle 组只能当上界报告（见"已定的事"）。
+- 逐题不一致对（只在 943 条错句上数，符号检验双侧）：GRPO 对 SFT 68 对 48（p ≈ 0.077），差 +2.12 pp，按题重抽 5000 次的 bootstrap 95% 区间 [−0.11, +4.35]；SFT 对 base 90 对 39（p < 0.001）；GRPO 对 base 106 对 35（p < 0.001）。
+- 结论：SFT 相对基座的提升明确；GRPO 比 SFT 再多修对 20 题，方向与 tune probe 一致，但未达 0.05、区间刚好跨 0，只有一个训练种子、一个采样种子，算弱证据。GRPO 把抄原句压到 3 条（SFT 14、基座 295）。
+- dev 有 2 题（id 518 `card_games`、701 `codebase_community`）在 `dev_greedy_eval.json` 的 `skipped_references` 里，原因 `reference_timeout`（参考 SQL 在评测超时内跑不完），所以分母是 1532 而不是 1534；报告时说明。
+- 汇总是代理在会话里用一次性 Python 算的，没进仓库；数字都可从下面的 `_comparison.json` 复算。
 - 输出（运行目录 `outputs/sft/`）：`dev_greedy.jsonl`、`dev_greedy_eval.json`，各组 `dev_<arm>.jsonl`、`_eval.json`、`_eval.log`、`_comparison.json`；日志 `logs/dev_eval_local.log`、`logs/dev_gen_*.{out,err}`、`logs/dev_compare_*.out`。
-- **后台进程挂在这次 Claude Code 会话上**，客户端关掉可能会被杀。如果日志没有 `all done`、也没有 `python.exe` 在跑：直接重跑 `bash D:/slm-sql-data/local_run/dev_eval_local.sh`，`run_bird`／`run_regenerate` 跳过已存的题（设置不同会拒绝），`evaluate.py` 默认续跑，比较重新生成。
 - `y1` 是 5080 上的 greedy，和 ICE（H100）上的 greedy 不会逐条相同（见"在 ICE 上的发现"）；dev 五组都基于这一份，彼此可比。
 
 **下个会话的任务：**
-1. **收 dev 结果**：确认 `logs/dev_eval_local.log` 有 `all done`（没有就按上面续跑）。读五组的 `dev_*_comparison.json`，向用户报一张表：修对／943、regression、新查询 EX、either-correct EX；`oracle_grpo_t07_local` 对 `oracle_sft` 再算逐题不一致对（只它修对／只 SFT 修对）和符号检验，口径同上面 tune 评测。顺手查 id 518、701 为什么被跳过。结果写回本文件，替换上面的"正在跑"一节。
-2. **之后**：dev 不再重跑。和用户定下一步（写报告、要不要换种子重训 `t07` 检验 tune 上 +1.3 pp 的差距）；本文件已提交到本地 `grpo`，推送前先问用户。
-3. **ICE 的两个作业**（7406891 `default_v2`、7406892 `t07_v2`）：用户 2026-11-29 决定先不取消。下次能连上就用 `sacct` 看一眼；如果开始跑了，向用户报告，问要不要取消。连接仍时断时续，一次失败就多试几次。
+1. **和用户定下一步**：写报告；要不要换种子重训 `t07`（只在 tune 上比，dev 不再碰）来检验 GRPO 对 SFT 的差距。本文件已提交到本地 `grpo`，推送前先问用户。
+2. **ICE 的两个作业**（7406891 `default_v2`、7406892 `t07_v2`）：用户 2026-11-29 决定先不取消。15:35 连试 3 次 `Connection timed out`（可能 VPN 没连）。下次能连上就用 `sacct` 看一眼；如果开始跑了，向用户报告，问要不要取消。
+
 
 NaN 的根因还没找到，见"NaN 梯度"一节。本机两组各 1620 个 micro-batch，一个都没有丢弃。
 
