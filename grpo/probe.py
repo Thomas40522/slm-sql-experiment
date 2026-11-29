@@ -18,6 +18,9 @@ no repetition penalty). --eval-sampling uses run_regenerate.py's settings
 instead (temperature 0.7, top-p 0.95, the model's own top-k and repetition
 penalty), which is how second calls are sampled at evaluation time.
 
+On a 16 GB Windows GPU: --batch-prompts 2 (16 sequences per generate call),
+--cuda-memory-fraction 0.8 and --sdpa-repeat-kv, as for train/grpo.py.
+
 Example:
   python -m grpo.probe \
     --model checkpoints/sft_lora/final \
@@ -115,6 +118,13 @@ def main():
     parser.add_argument("--max-rows", type=int, default=100000)
     parser.add_argument("--reward-workers", type=int, default=8)
     parser.add_argument("--seed", type=int, default=6604)
+    parser.add_argument("--cuda-memory-fraction", type=float, default=None,
+                        help="Cap PyTorch's share of GPU memory (e.g. 0.8); see the same "
+                             "option in train/grpo.py. For Windows.")
+    parser.add_argument("--sdpa-repeat-kv", action="store_true",
+                        help="Expand the key/value heads before attention instead of passing "
+                             "enable_gqa to SDPA; see the same option in train/grpo.py. "
+                             "For PyTorch builds without FlashAttention (Windows).")
     args = parser.parse_args()
 
     if args.eval_sampling:
@@ -159,6 +169,17 @@ def main():
     done = {result["draft_id"] for result in results}
 
     # Heavy imports after the cheap checks.
+    import torch
+    if args.cuda_memory_fraction is not None:
+        torch.cuda.set_per_process_memory_fraction(args.cuda_memory_fraction)
+    if args.sdpa_repeat_kv:
+        from transformers.integrations import sdpa_attention
+
+        def never_use_gqa(attention_mask, key):
+            return False
+
+        sdpa_attention.use_gqa_in_sdpa = never_use_gqa
+
     from generate.run_model import generate_responses, load_model
 
     model, tokenizer = load_model(args.model)
@@ -237,6 +258,9 @@ def main():
     summary["prompts_skipped_too_long"] = too_long
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))
+    if torch.cuda.is_available():
+        peak = torch.cuda.max_memory_allocated() / 2**30
+        print(f"Peak GPU memory allocated: {peak:.1f} GiB")
 
     if args.write_mixed is not None:
         mixed = {
