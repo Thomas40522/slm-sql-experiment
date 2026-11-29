@@ -94,4 +94,24 @@ SFT_MODEL=checkpoints/grpo/final SFT_NAME=grpo SKIP_BASELINES=1 sbatch sft/jobs/
 together. Training writes every sampled query with its reward to
 `checkpoints/grpo/completions.jsonl`.
 
+On PACE-ICE, `grpo/jobs/` wraps these steps: `00_setup_env` (conda env,
+model cache, reward tests), `01_collect_and_build` (greedy wrong drafts and
+step 1), `02_smoke`, `03_probe` (step 2 plus the SFT baseline probe on tune)
+and `04_train` (step 3; set `RUN_NAME`, `LR`, `BETA`, `TEMP`, `ALPHA`, `LAM`,
+`TRAIN_FILE`, `GRPO_ARGS`). Shared paths are in `grpo/config.sh`.
+
+To compare checkpoints, probe each one on tune (8 samples per prompt, the
+same sampling seed for every checkpoint so the comparison is paired):
+`python -m grpo.probe --model <adapter> --data grpo/data/sft/tune.jsonl ...`,
+once at T=1.0 and once with `--eval-sampling`. `--seed` in `train.grpo`
+changes only the training run (default 6604).
+
+On a 16 GB Windows GPU (tested on an RTX 5080), add `--cuda-memory-fraction 0.8
+--generation-chunk 16 --sdpa-repeat-kv` to `train.grpo` and
+`--cuda-memory-fraction 0.8 --sdpa-repeat-kv --batch-prompts 2` to
+`grpo.probe`. They change memory use only, not the loss: without the cap the
+Windows driver spills into system RAM instead of raising out-of-memory, and
+without FlashAttention long prompts fall back to the quadratic-memory
+attention kernel.
+
 Tests for the reward: `python -m unittest tests.test_grpo_reward -v`
