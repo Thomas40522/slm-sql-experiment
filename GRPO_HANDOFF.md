@@ -1,6 +1,6 @@
 # GRPO 分支交接（Method 2 stage 2）
 
-只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 13:35 EST（第十一次会话：本机 6 次 tune probe 和三组 tune 评测都跑完，结果见下；ICE 13:13 连试 2 次超时）。
+只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 15:05 EST（第十一次会话收尾：本机 tune probe 与 tune 评测都跑完；用户选 `t07_local` 上 dev，**dev 最终评测正在本机后台跑**，见下；ICE 13:13 连试 2 次超时）。
 
 **本机 tune probe 已完成**（`D:\slm-sql-data\local_run\slm-sql-experiment\run_probe_local.ps1`，11:02 启动，13:00 `all probes finished`，6 次退出码都是 0，每次约 19–20 min，峰值显存 3.9 GiB）。每次 tune 354 条 × 8 个样本，`--batch-prompts 2 --cuda-memory-fraction 0.8 --sdpa-repeat-kv`。输出（相对运行目录）：`outputs/sft/grpo/probe_tune_sft_local{,_evalsampling}.jsonl`、`outputs/grpo_default_local/probe_tune{,_evalsampling}.jsonl`、`outputs/grpo_t07_local/probe_tune{,_evalsampling}.jsonl`；日志 `logs/probe_*.{out,err}`、`logs/probe_local.log`。
 
@@ -33,9 +33,26 @@
 - 与本机 SFT 的不一致对：`default_local` 只它修对 16、只 SFT 修对 8（符号检验双侧 p ≈ 0.15）；`t07_local` 15 对 9（p ≈ 0.31）。同一 SFT 检查点 ICE 与本机差 6 题。每条只采一次，噪声比 probe（8 个样本）大；两组谁高与 probe 的排序相反，说明这里分不出两组。
 - 冒烟输出在 `D:\slm-sql-data\smoke\regen_local\`（最长 16 条，17 s），可删。
 
+**正在跑：dev 最终评测**（用户 2026-11-29 决定：本机 5080，检查点 `t07_local`，全套五组；dev 只跑这一次）。脚本 `D:\slm-sql-data\local_run\dev_eval_local.sh`，13:50 由代理在 Claude Code 会话里以后台 bash 启动；GPU 步骤经包装 `D:\slm-sql-data\local_run\gpu_cap.py`（`set_per_process_memory_fraction(0.8)` 后 `runpy` 调指定模块）。所有组共用同一份本机 greedy `y1`，`--batch-size 16`，修复是 T=0.7、top_p=0.95、seed 6604。参考答案与数据库：运行目录 `data/bird/dev_sql_generate_omnisql_bird.json`（从仓库 `data/bird/` 拷来，sha256 一致）、`D:\slm-sql-data\bird\dev_databases`。
+
+| 步骤 | 模型 | 状态（15:01 EST） | 结果 |
+|---|---|---|---|
+| `y1` greedy（`run_bird --split dev --limit 0`） | 基座 `cycloneboy/SLM-SQL-0.5B` | 完成，28 min | EX 38.45%（589／1532）；错 943：`wrong_result` 554、`sql_error` 386、`missing_sql` 3 |
+| `fresh` | 基座 | 完成，26 min（全部 1532 题重生成） | 修对 112、regression 161；新查询 EX 35.25%，either-correct 45.76% |
+| `oracle_base` | 基座 | 14:47 开始，15:01 写到 1357／1532 行 | — |
+| `oracle_sft` | `checkpoints/sft_lora/final` | 排队 | — |
+| `oracle_grpo_t07_local` | `checkpoints/grpo_t07_local/final` | 排队 | — |
+
+- 预计 15:40 EST 前后 `logs/dev_eval_local.log` 出现 `all done`（oracle 各组约 16 min 生成 + 1 min 打分）。峰值显存 5.0 GiB。
+- dev 有 2 题（id 518、701）在 `dev_greedy_eval.json` 的 `skipped_references` 里，所以分母是 1532；原因还没看（多半是参考 SQL 跑不出来），报告时说明。
+- 输出（运行目录 `outputs/sft/`）：`dev_greedy.jsonl`、`dev_greedy_eval.json`，各组 `dev_<arm>.jsonl`、`_eval.json`、`_eval.log`、`_comparison.json`；日志 `logs/dev_eval_local.log`、`logs/dev_gen_*.{out,err}`、`logs/dev_compare_*.out`。
+- **后台进程挂在这次 Claude Code 会话上**，客户端关掉可能会被杀。如果日志没有 `all done`、也没有 `python.exe` 在跑：直接重跑 `bash D:/slm-sql-data/local_run/dev_eval_local.sh`，`run_bird`／`run_regenerate` 跳过已存的题（设置不同会拒绝），`evaluate.py` 默认续跑，比较重新生成。
+- `y1` 是 5080 上的 greedy，和 ICE（H100）上的 greedy 不会逐条相同（见"在 ICE 上的发现"）；dev 五组都基于这一份，彼此可比。
+
 **下个会话的任务：**
-1. **定后面的事**：tune 上的 probe 与评测都已向用户报告。待定：选哪个检查点跑 dev（dev 只在最后跑一次）、要不要换种子重训检验 `t07` 的差距、dev 在本机还是 ICE 跑。
-2. **ICE 的两个作业**（7406891 `default_v2`、7406892 `t07_v2`）：用户 2026-11-29 决定先不取消。下次能连上就用 `sacct` 看一眼；如果开始跑了，向用户报告，问要不要取消。连接仍时断时续，一次失败就多试几次。
+1. **收 dev 结果**：确认 `logs/dev_eval_local.log` 有 `all done`（没有就按上面续跑）。读五组的 `dev_*_comparison.json`，向用户报一张表：修对／943、regression、新查询 EX、either-correct EX；`oracle_grpo_t07_local` 对 `oracle_sft` 再算逐题不一致对（只它修对／只 SFT 修对）和符号检验，口径同上面 tune 评测。顺手查 id 518、701 为什么被跳过。结果写回本文件，替换上面的"正在跑"一节。
+2. **之后**：dev 不再重跑。和用户定下一步（写报告、要不要换种子重训 `t07` 检验 tune 上 +1.3 pp 的差距）；本文件已提交到本地 `grpo`，推送前先问用户。
+3. **ICE 的两个作业**（7406891 `default_v2`、7406892 `t07_v2`）：用户 2026-11-29 决定先不取消。下次能连上就用 `sacct` 看一眼；如果开始跑了，向用户报告，问要不要取消。连接仍时断时续，一次失败就多试几次。
 
 NaN 的根因还没找到，见"NaN 梯度"一节。本机两组各 1620 个 micro-batch，一个都没有丢弃。
 
@@ -44,11 +61,12 @@ NaN 的根因还没找到，见"NaN 梯度"一节。本机两组各 1620 个 mic
 - **协议：沿用 `sft` 分支的 oracle-repair**（用户 2026-11-27 决定）。只有错的原句进第二次调用，prompt 写明"上一句是错的"，输出 `<think>Mistake/Fix</think><answer>```sql```</answer>`。因此 `r(y1)` 恒为 0，奖励只有四个取值：修对 `1+α`、仍错 `0`、抄原句 `−λ`、无 SQL `−1`；计划里的 KEEP 率、50/50 平衡、regression 惩罚在这个协议下不存在。结果按计划的硬规则只能当上界报告，写报告时要说明。
 - **greedy 修复在 `grpo` 分支上做，`y1` 在 `grpo` 分支里重跑**（用户 2026-11-27 决定）。还没告诉组里，也没进 `main`。重跑后 GRPO 的训练数据与 Feiyang 现有 SFT 数据（在采样得到的错句上建的）不是同一批原句。
 - **实验在 ICE 上跑，GPU 用 H100 或 H200**（用户 2026-11-27 决定）：`-p ice-gpu --gres=gpu:1 -C HX00`。本机 5080 原定只做冒烟；2026-11-28 ICE 停摆后，用户决定默认组在本机也跑一遍作后备（见"本机后备运行"）。
+- **选检查点与 dev**（用户 2026-11-29 决定）：tune 评测在本机跑；先不加超参数组；dev 用 `t07_local`（依据 tune probe），全套五组（`y1`、`fresh`、`oracle_base`、`oracle_sft`、`oracle_grpo_t07_local`）在本机跑一次。
 - **这个课程项目不建 `logic-and-troubleshooting.md` 和 `interview-prep.md`**（用户 2026-11-27 决定），不再询问；状态只靠本文件。
 
 ## 当前状态
 
-- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`）、`6571e5d`（probe 的本机显存选项，用户 2026-11-29 同意提交并推送），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 推到本文件的最新提交；以后推送前仍先问用户。工作区没有未提交的跟踪文件。
+- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`）、`6571e5d`（probe 的本机显存选项，用户 2026-11-29 同意提交并推送），其余是只改本文件的提交。`4b0c8e1`（本文件，probe 与 tune 评测结果）已推送；之后本文件的收尾提交只在本地。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 推到 `4b0c8e1`；以后推送前仍先问用户。工作区没有未提交的跟踪文件。
 - ICE 上的快照是 `206a508`（远端 `.git-commit` 记着提交号，2026-11-28 上传，`train/grpo.py` 等 4 个文件的 md5 与本地提交一致）。7387197–7387496 是在 `3859528` 加工作区脚本的状态下提交的，脚本内容与 `a4c9c37` 逐字相同；7390843–7390845 和 7394631–7394633 是在 `d652b80` 快照下提交的；7406891、7406892 是在 `206a508` 快照下提交的。
 - 仓库根目录的 `Final Report Experiment Plan….docx` 未跟踪，不提交。
 
@@ -179,7 +197,7 @@ NaN 的根因还没找到，见"NaN 梯度"一节。本机两组各 1620 个 mic
 
 ### 接下来的顺序
 
-这个顺序是 2026-11-27 向用户建议并得到同意的；其中的阈值和"先跑哪两组"是代理的建议，不是计划文档的规定。第 1、2 步已完成（结果见上面），从第 3 步开始。
+这个顺序是 2026-11-27 向用户建议并得到同意的；其中的阈值和"先跑哪两组"是代理的建议，不是计划文档的规定。第 1–4 步已完成（第 3、4 步在本机做，见文首和"本机后备运行"），dev 正在跑；剩第 5 步的回收（只针对 ICE，作业取消或跑完后再说）。
 
 3. **训练先跑两组**：默认超参数和 `TEMP=0.7`；其余几组（见"超参数与消融"）看时间再加。单作业 卡数 × `--time` ≤ 16 GPU-hours，同时在跑合计 ≤ 32。第一批崩溃后，**2026-11-28 16:09 EST 重新提交**（用户同意，带 NaN 保护的快照 `206a508`，`--time` 8 h）：
 
@@ -201,7 +219,7 @@ NaN 的根因还没找到，见"NaN 梯度"一节。本机两组各 1620 个 mic
      3. 从日志里记下：全程耗时、峰值显存、`All reward functions returned None` 的总次数、每 100 步的 tune 奖励与修对率（`.out` 里的 `eval_` 项）。
      4. 给两组的 `final`（需要时加 `checkpoint-N`）在 tune 上各做一次 probe，T=1.0 和 `--eval-sampling` 各一遍，与 `probe_tune_sft.jsonl`、`probe_tune_sft_evalsampling.jsonl` 两个基线比。`03_probe.sbatch` 没有这些开关，照 `grpo03es` 的做法从标准输入提交，`--model` 换成 `checkpoints/grpo_<RUN_NAME>/final`。提交 GPU 作业前向用户报告训练结果。
    - 选检查点和超参数用 probe 的每样本修对率（354 × 8 个样本）：tune 只有 354 条错句，`sft/jobs/10` 每条只采一次，1–2 个百分点的差异分不出好坏，那个结果只用于报告。
-4. 每组跑 `sft/jobs/10`、`11`（`SFT_MODEL=checkpoints/grpo_<RUN_NAME>/final SFT_NAME=grpo_<RUN_NAME> SKIP_BASELINES=1`，提交时带 `CONDA_ENVS_PATH`，并在命令行加 `-p ice-gpu --gres=gpu:1 -C HX00` 覆盖头部写死的 H200）。基线三组已跑完（7390843／7390844）。dev 只在最后跑一次。
+4. **（2026-11-29 已在本机完成，见文首；ICE 恢复后不必再跑）** 每组跑 `sft/jobs/10`、`11`（`SFT_MODEL=checkpoints/grpo_<RUN_NAME>/final SFT_NAME=grpo_<RUN_NAME> SKIP_BASELINES=1`，提交时带 `CONDA_ENVS_PATH`，并在命令行加 `-p ice-gpu --gres=gpu:1 -C HX00` 覆盖头部写死的 H200）。基线三组已跑完（7390843／7390844）。dev 只在最后跑一次。
    - 卡型：学期级 ICE 指南要求前后对比的作业用同一卡型。这里的 tune 评测是 T=0.7 采样，代理判断卡型不同相当于换一次随机种子，所以基线用了 `HX00`；用户 2026-11-27 知情，没有要求改。基线三组和 probe 实际都落在 H100，要严格对齐就把之后的评测钉 `-C H100`。
 5. 回收：各组的 `grpo_args.json`、`trainer_state.json`、`completions.jsonl`、tune 的评测与比较 JSON、probe 的 summary、`y1` 的预测与评测；最终检查点的 adapter。远端留什么写回本文件。
 
