@@ -1,6 +1,6 @@
 # GRPO 分支交接（Method 2 stage 2）
 
-只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 15:40 EST（第十二次会话：dev 最终评测在本机跑完并汇总，见下；ICE 15:35 连试 3 次超时，两个作业状态未知）。
+只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 16:35 EST（第十二次会话：dev 最终评测在本机跑完并汇总，见下；**`t07` 换种子重训正在本机跑**，见"正在跑"；ICE 15:20 前后连试 3 次超时，两个作业状态未知）。
 
 **本机 tune probe 已完成**（`D:\slm-sql-data\local_run\slm-sql-experiment\run_probe_local.ps1`，11:02 启动，13:00 `all probes finished`，6 次退出码都是 0，每次约 19–20 min，峰值显存 3.9 GiB）。每次 tune 354 条 × 8 个样本，`--batch-prompts 2 --cuda-memory-fraction 0.8 --sdpa-repeat-kv`。输出（相对运行目录）：`outputs/sft/grpo/probe_tune_sft_local{,_evalsampling}.jsonl`、`outputs/grpo_default_local/probe_tune{,_evalsampling}.jsonl`、`outputs/grpo_t07_local/probe_tune{,_evalsampling}.jsonl`；日志 `logs/probe_*.{out,err}`、`logs/probe_local.log`。
 
@@ -52,8 +52,15 @@
 - 输出（运行目录 `outputs/sft/`）：`dev_greedy.jsonl`、`dev_greedy_eval.json`，各组 `dev_<arm>.jsonl`、`_eval.json`、`_eval.log`、`_comparison.json`；日志 `logs/dev_eval_local.log`、`logs/dev_gen_*.{out,err}`、`logs/dev_compare_*.out`。
 - `y1` 是 5080 上的 greedy，和 ICE（H100）上的 greedy 不会逐条相同（见"在 ICE 上的发现"）；dev 五组都基于这一份，彼此可比。
 
+**正在跑：`t07` 换训练种子重训**（用户 2026-11-29 决定：先跑种子 1、2，看完再定种子 3；报告不急着写）。目的是检验 GRPO 对 SFT 的差距是否随训练种子稳定；只在 tune 上用 probe 比，dev 不再碰。
+- 脚本 `D:\slm-sql-data\local_run\slm-sql-experiment\run_t07_seeds.ps1`（只在运行目录，没进仓库），用户 15:25 启动，队列 PID 29548，日志 `logs/t07_seeds.log`。每个种子：训练参数与 `run_t07_local.ps1` 相同，只加 `--seed 1`／`2`，**去掉了训练中途的 tune 评估**（没有 `--eval-file`，代理按用户"今晚要检查"的意思选的）；训完接 T=1.0 与 `--eval-sampling` 两次 probe，probe 采样种子仍是 6604，可与 SFT、原 `t07_local` 逐题配对。
+- 输出：`checkpoints/grpo_t07_s{1,2}_local/`、`outputs/grpo_t07_s{1,2}_local/probe_tune{,_evalsampling}.jsonl`；日志 `logs/t07_s{1,2}_local.{out,err}`、`logs/probe_t07_s{1,2}_local_{t10,evalsampling}.{out,err}`。种子 3 用同一脚本加 `-Seeds 3`。
+- 进度：种子 1 训练 PID 32120，16:30 到第 160/405 步，平均约 24 s／步，进程内存 2.2 GB，GPU 显存约 11.9 GB，没有报错。按这个速度种子 1 训练约 18:10 完、probe 约 18:50 完；种子 2 全部约 22:30 完。
+- 盯进度：`bash D:/slm-sql-data/local_run/watch_run.sh <run_name> <结束时刻的 epoch 秒>`（后台运行，遇到进程退出、报错行、内存 ≥ 10 GB、15 min 没进度就退出）。队列是用户启动的脱离进程，关掉 Claude Code 不影响。
+- 跑完后：每个种子按文首 probe 的口径（6 次都打分的 prompt、按 prompt bootstrap）算对本机 SFT 的配对差，和原 `t07_local` 列在一起报给用户；结果写进本文件。
+
 **下个会话的任务：**
-1. **和用户定下一步**：写报告；要不要换种子重训 `t07`（只在 tune 上比，dev 不再碰）来检验 GRPO 对 SFT 的差距。本文件已提交到本地 `grpo`，推送前先问用户。
+1. **收种子 1、2 的结果**（见上），和用户定要不要跑种子 3、之后写报告。
 2. **ICE 的两个作业**（7406891 `default_v2`、7406892 `t07_v2`）：用户 2026-11-29 决定先不取消。15:35 连试 3 次 `Connection timed out`（可能 VPN 没连）。下次能连上就用 `sacct` 看一眼；如果开始跑了，向用户报告，问要不要取消。
 
 
@@ -69,7 +76,7 @@ NaN 的根因还没找到，见"NaN 梯度"一节。本机两组各 1620 个 mic
 
 ## 当前状态
 
-- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`）、`6571e5d`（probe 的本机显存选项，用户 2026-11-29 同意提交并推送），其余是只改本文件的提交。`4b0c8e1`（本文件，probe 与 tune 评测结果）已推送；之后本文件的收尾提交只在本地。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 推到 `4b0c8e1`；以后推送前仍先问用户。工作区没有未提交的跟踪文件。
+- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`）、`6571e5d`（probe 的本机显存选项，用户 2026-11-29 同意提交并推送），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 15:2x 推到 `f5d5878`（dev 结果）；之后本文件的提交只在本地，以后推送前仍先问用户。工作区没有未提交的跟踪文件。
 - ICE 上的快照是 `206a508`（远端 `.git-commit` 记着提交号，2026-11-28 上传，`train/grpo.py` 等 4 个文件的 md5 与本地提交一致）。7387197–7387496 是在 `3859528` 加工作区脚本的状态下提交的，脚本内容与 `a4c9c37` 逐字相同；7390843–7390845 和 7394631–7394633 是在 `d652b80` 快照下提交的；7406891、7406892 是在 `206a508` 快照下提交的。
 - 仓库根目录的 `Final Report Experiment Plan….docx` 未跟踪，不提交。
 
