@@ -172,6 +172,30 @@ def make_guarded_trainer(trainer_class):
     class GuardedGRPOTrainer(trainer_class):
         nan_dropped = 0
         nan_saved_limit = 5
+        generation_chunk = 0
+
+        def _generate_single_turn(self, prompts):
+            # Sample in chunks of generation_chunk completions to lower peak GPU
+            # memory. The results are unpadded lists, so joining them gives the
+            # same inputs to scoring and to the loss as one large call.
+            size = self.generation_chunk
+            if size <= 0 or len(prompts) <= size:
+                return super()._generate_single_turn(prompts)
+            prompt_ids = []
+            completion_ids = []
+            logprobs = []
+            for start in range(0, len(prompts), size):
+                chunk = prompts[start:start + size]
+                ids, completions, chunk_logprobs, extra = super()._generate_single_turn(chunk)
+                if extra:
+                    raise RuntimeError("--generation-chunk does not support extra generation fields.")
+                prompt_ids.extend(ids)
+                completion_ids.extend(completions)
+                if chunk_logprobs is None:
+                    logprobs = None
+                elif logprobs is not None:
+                    logprobs.extend(chunk_logprobs)
+            return prompt_ids, completion_ids, logprobs, {}
 
         def _compute_loss(self, model, inputs):
             self._guard_inputs = inputs
@@ -290,6 +314,15 @@ def main():
                              "driver spills past full GPU memory into system RAM instead of "
                              "failing, so the allocator never frees its cache; the cap makes "
                              "it free cached blocks first.")
+    parser.add_argument("--generation-chunk", type=int, default=0,
+                        help="Sample at most this many completions per generate() call "
+                             "(0 = all of an update's completions at once). Lowers peak GPU "
+                             "memory; the loss and its normalization are unchanged.")
+    parser.add_argument("--sdpa-repeat-kv", action="store_true",
+                        help="Expand the key/value heads before attention instead of passing "
+                             "enable_gqa to SDPA. Without FlashAttention (Windows builds of "
+                             "PyTorch) an unpadded batch otherwise falls back to the math kernel, "
+                             "whose memory grows with the square of the prompt length.")
     args = parser.parse_args()
 
     if (args.batch_size * args.grad_accum) % args.num_generations != 0:
@@ -298,6 +331,13 @@ def main():
     import torch
     if args.cuda_memory_fraction is not None:
         torch.cuda.set_per_process_memory_fraction(args.cuda_memory_fraction)
+    if args.sdpa_repeat_kv:
+        from transformers.integrations import sdpa_attention
+
+        def never_use_gqa(attention_mask, key):
+            return False
+
+        sdpa_attention.use_gqa_in_sdpa = never_use_gqa
     from peft import LoraConfig
     from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
     from trl import GRPOConfig, GRPOTrainer
@@ -396,6 +436,7 @@ def main():
         processing_class=tokenizer,
         peft_config=lora,
     )
+    trainer.generation_chunk = args.generation_chunk
     holder["trainer"] = trainer
     check_sampling(model, trainer, args)
 

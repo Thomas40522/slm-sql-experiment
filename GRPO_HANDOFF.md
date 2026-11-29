@@ -1,19 +1,24 @@
 # GRPO 分支交接（Method 2 stage 2）
 
-只记当前状态，每次会话收尾整份替换。最后更新：2026-11-28 23:00 EST（第七次会话：两个重提的作业仍在排队，ICE 全集群卡住，见"在 ICE 上的发现"；`grpo` 分支首次推送到 `origin/grpo`；本机 5080 准备好默认组的后备运行，由用户自己启动，见"本机后备运行"。第六次会话：第一批两组训练都因 NaN 梯度中途崩溃；`train/grpo.py` 加了"丢掉梯度非有限的 micro-batch"的保护，两组以 `default_v2`、`t07_v2` 重新提交；没有后台等待在盯）。
+只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 00:15 EST（第七次会话收尾：ICE 全集群停摆，两个重提的作业仍在排队；本机 5080 跑默认组的后备运行，前两次分别因 Windows 显存外溢和采样显存溢出失败，修好后第三次启动在跑；`grpo` 分支首次推送到 `origin/grpo`；没有后台等待在盯）。
 
-**下个会话先看本机后备运行 `default_local`**（见"本机后备运行"一节）：进程还在不在、到第几步、有没有丢 micro-batch、有没有显存溢出。**然后查两个 ICE 作业（7406891、7406892）跑完没有，取回并核对结果，看丢了多少个 micro-batch，再给两组的检查点做 tune 上的 probe 和评测。** 从"接下来的顺序"第 3 步的"作业结束后"开始做；第一条命令是 `ssh ice 'sacct -j 7406891,7406892 -X -o JobID,JobName%10,State,Start,Elapsed,Timelimit,ExitCode,NodeList'`。两个作业 2026-11-28 16:09 EST 提交，22:27 还在排队（`Priority`，没有预计开始时间）：不是排在别人后面，是 ICE 全集群停摆（所有分区 0 个在跑的作业，见"在 ICE 上的发现"）；开始后全程预计约 6.2 h（见第 3 步），最晚不超过开始后 8 h，所以结束时间取决于什么时候排到：18:00 前开始的话在 11-29 00:15 EST 前后结束。NaN 的根因还没找到，见"NaN 梯度"一节。
+**下个会话的任务：**
+1. **看本机后备运行 `default_local`**（PID 44784，2026-11-29 00:11 EST 由用户启动，见"本机后备运行"一节）：进程还在不在、到第几步、内存有没有涨、有没有 `Non-finite`／`out of memory`／`Traceback`。预计 11-29 06:00–08:00 EST 前后结束。跑完后按 ICE 那组的"作业结束后"同样处理：记丢弃数、耗时、峰值显存、`All reward functions returned None` 次数、第 200、400 步的 tune 指标，再在本机对 `final` 做 tune probe（T=1.0 和 `--eval-sampling` 各一遍，命令照 `grpo/jobs/03_probe.sbatch` 的 tune 段在运行目录里跑）。
+2. **`train/grpo.py` 的 `--generation-chunk`、`--sdpa-repeat-kv` 两处改动和本文件还没提交**：先问用户要不要提交并推送到 `origin/grpo`。
+3. **查两个 ICE 作业**（7406891、7406892）：第一条命令 `ssh ice 'sacct -j 7406891,7406892 -X -o JobID,JobName%10,State,Start,Elapsed,Timelimit,ExitCode,NodeList'`。2026-11-28 16:09 EST 提交，22:27 还在排队，原因是全集群停摆（见"在 ICE 上的发现"）；23:40–00:00 登录节点一直 `Connection closed`，没查到新状态。跑完后从"接下来的顺序"第 3 步的"作业结束后"开始做。本机这组先跑完的话，ICE 的 7406891 要不要取消，问用户。
+
+NaN 的根因还没找到，见"NaN 梯度"一节。
 
 ## 已定的事
 
 - **协议：沿用 `sft` 分支的 oracle-repair**（用户 2026-11-27 决定）。只有错的原句进第二次调用，prompt 写明"上一句是错的"，输出 `<think>Mistake/Fix</think><answer>```sql```</answer>`。因此 `r(y1)` 恒为 0，奖励只有四个取值：修对 `1+α`、仍错 `0`、抄原句 `−λ`、无 SQL `−1`；计划里的 KEEP 率、50/50 平衡、regression 惩罚在这个协议下不存在。结果按计划的硬规则只能当上界报告，写报告时要说明。
 - **greedy 修复在 `grpo` 分支上做，`y1` 在 `grpo` 分支里重跑**（用户 2026-11-27 决定）。还没告诉组里，也没进 `main`。重跑后 GRPO 的训练数据与 Feiyang 现有 SFT 数据（在采样得到的错句上建的）不是同一批原句。
-- **实验在 ICE 上跑，GPU 用 H100 或 H200**（用户 2026-11-27 决定）：`-p ice-gpu --gres=gpu:1 -C HX00`。本机 5080 只做冒烟。
+- **实验在 ICE 上跑，GPU 用 H100 或 H200**（用户 2026-11-27 决定）：`-p ice-gpu --gres=gpu:1 -C HX00`。本机 5080 原定只做冒烟；2026-11-28 ICE 停摆后，用户决定默认组在本机也跑一遍作后备（见"本机后备运行"）。
 - **这个课程项目不建 `logic-and-troubleshooting.md` 和 `interview-prep.md`**（用户 2026-11-27 决定），不再询问；状态只靠本文件。
 
 ## 当前状态
 
-- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`）；以后推送前仍先问用户。
+- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），推到 `020c9be`；以后推送前仍先问用户。**工作区里 `train/grpo.py` 的 `--generation-chunk`、`--sdpa-repeat-kv` 和本文件的修改还没提交。**
 - ICE 上的快照是 `206a508`（远端 `.git-commit` 记着提交号，2026-11-28 上传，`train/grpo.py` 等 4 个文件的 md5 与本地提交一致）。7387197–7387496 是在 `3859528` 加工作区脚本的状态下提交的，脚本内容与 `a4c9c37` 逐字相同；7390843–7390845 和 7394631–7394633 是在 `d652b80` 快照下提交的；7406891、7406892 是在 `206a508` 快照下提交的。
 - 仓库根目录的 `Final Report Experiment Plan….docx` 未跟踪，不提交。
 
@@ -27,7 +32,7 @@
 | `grpo/reward.py` | `R = r(y2) + α(r(y2) − r(y1)) − λ·copied − no_sql`；每条完成写进 `completions.jsonl` | `tests/test_grpo_reward.py` 15 个测试，本机与 ICE 都通过 |
 | `grpo/build_dataset.py` | `wrong_drafts.jsonl` → `train.jsonl`／`tune.jsonl`；默认只用 greedy 原句 | 本机在 dev 错句上跑通 |
 | `grpo/probe.py` | 每个 prompt 采 8 个并打分，不训练；`--write-mixed` 留下奖励不全相同的 prompt | 本机跑通 |
-| `train/grpo.py` | TRL `GRPOTrainer`；先把 SFT LoRA 合并进基座存到 `<output-dir>/init_merged`，再训练新的 LoRA。**不支持续训**。每个 micro-batch 反向后检查梯度，非有限就丢掉这一个 micro-batch（恢复之前累积的梯度），前 5 次把输入和 LoRA 权重存到 `<output-dir>/nan_batches/`，结束时打印 `Forward passes dropped for non-finite gradients: N` | 本机 3 步、6 步两次冒烟通过；保护：本机往两个 micro-batch 注入 NaN，训练跑完、两批被丢弃并存盘、最终权重有限 |
+| `train/grpo.py` | TRL `GRPOTrainer`；先把 SFT LoRA 合并进基座存到 `<output-dir>/init_merged`，再训练新的 LoRA。**不支持续训**。本机专用、默认关闭的三个选项：`--cuda-memory-fraction`、`--generation-chunk`、`--sdpa-repeat-kv`（见"本机后备运行"）。每个 micro-batch 反向后检查梯度，非有限就丢掉这一个 micro-batch（恢复之前累积的梯度），前 5 次把输入和 LoRA 权重存到 `<output-dir>/nan_batches/`，结束时打印 `Forward passes dropped for non-finite gradients: N` | 本机 3 步、6 步两次冒烟通过；保护：本机往两个 micro-batch 注入 NaN，训练跑完、两批被丢弃并存盘、最终权重有限 |
 | `grpo/config.sh` | GRPO 各步共用：`INIT_ADAPTER`（默认 `checkpoints/sft_lora/final`）、`GRPO_DATA=grpo/data/<TAG>`、`GRPO_OUT=outputs/<TAG>/grpo` | — |
 | `grpo/jobs/00_setup_env.sbatch` | CPU：在 `<仓库上级>/conda-envs/sql_dev` 建环境、缓存模型、跑奖励测试 | ICE 作业 7387122 完成 |
 | `grpo/jobs/01_collect_and_build.sbatch` | CPU：只用 greedy 的 `sft.collect_wrong_drafts`，再 `grpo.build_dataset` | ICE 作业 7387495 完成 |
@@ -172,15 +177,22 @@
 
 ## 本机后备运行（RTX 5080，2026-11-28 准备）
 
-ICE 停摆时的后备：默认组在本机跑一遍（用户 2026-11-28 决定）；ICE 的 7406891 保留排队，哪边先跑完用哪边。超参数与 `default_v2` 相同，**tune 评估改成每 200 步一次**（用户选的），另加 `--cuda-memory-fraction 0.8` 和 `PYTORCH_CUDA_ALLOC_CONF=garbage_collection_threshold:0.8`（只影响显存分配）。本机和 ICE 卡型不同、评估次数不同（评估会消耗随机数），两边的结果不是逐位复现关系。
+ICE 停摆时的后备：默认组在本机跑一遍（用户 2026-11-28 决定）；ICE 的 7406891 保留排队，哪边先跑完用哪边。超参数与 `default_v2` 相同，**tune 评估改成每 200 步一次**（用户选的），另加 `--cuda-memory-fraction 0.8`、`--generation-chunk 16`、`--sdpa-repeat-kv` 和 `PYTORCH_CUDA_ALLOC_CONF=garbage_collection_threshold:0.8`（都只影响显存与计算方式，不改 loss）。本机和 ICE 卡型不同、评估次数不同（评估会消耗随机数），两边的结果不是逐位复现关系。
 
 - **Windows 上的显存外溢（2026-11-28 查明并解决）**：第一次启动（PID 23976，当时还带 `max_split_size_mb:512`）主进程内存 10 分钟内从 46 GB 涨到 69 GB，用户在第 8 次更新时手动停掉（日志 `logs/attempt1_default_local.*`）。调试包装 `D:\slm-sql-data\smoke\mem_debug\mem_probe.py` 测得：PyTorch 实际分配最多 8.5 GiB，但预留量每次采样多约 10 GB（14 → 25 → 35 GB）。Windows 驱动在显存满了以后把分配挪进系统内存、不报错，缓存分配器就从不回收；采样时 KV cache 逐 token 变长，缓存块用不上。之前本机全量复现在第 9 次更新显存溢出也是这个原因。加 `torch.cuda.set_per_process_memory_fraction(0.8)` 后，6 次更新里预留量稳定在 8.1–11.6 GB，主进程内存约 2.1 GB，每次更新 34–39 s（之前 45–80 s）。`train/grpo.py` 因此加了 `--cuda-memory-fraction`（默认不设，ICE 行为不变），2026-11-28 提交并推送（提交信息 "Add --cuda-memory-fraction to GRPO training"）；运行目录里的 `train/grpo.py`（md5 `32e87e5c`，LF）与这个提交一致，`.git-commit` 里记的 `90c8af7` 是其余文件的快照。
 - **运行目录** `D:\slm-sql-data\local_run\slm-sql-experiment\`：`git archive` 的 `90c8af7` 快照（`.git-commit`）加上面提交的 `train/grpo.py`，`checkpoints/sft_lora/final`（从仓库复制），`grpo/data/sft/{train_mixed,tune}.jsonl`（md5 与 ICE 取回的一致）。不在 Google Drive 同步目录里。
 - **数据库** `D:\slm-sql-data\bird_train\train_databases\`：从 `bird-bench.oss-cn-beijing.aliyuncs.com/train.zip`（8.9 GB，与 `sft/jobs/01` 同一来源）解压，70 个库、31 GB，训练和 tune 用到的 66 个库都在。`train.zip` 与解出的 `train/` 还在，可删。
 - **启动**：用户自己运行 `powershell -NoProfile -ExecutionPolicy Bypass -File run_default_local.ps1`（代理用 `Start-Process` 起脱离会话的进程被自动权限检查拒绝，所以由用户启动）。脚本起一个最小化窗口的独立进程，输出 `logs/default_local.out`／`.err`，PID 与启动时间在 `logs/default_local.pid`，检查点在 `checkpoints/grpo_default_local/`（目录已存在就拒绝）。
 - **压力测试**（`train_mixed.jsonl` 里最长的 8 条 prompt，3846–4084 token，2 次更新）：峰值显存 11.4 GiB（PyTorch 分配量），每次更新约 41 s，丢弃 0。completion 最长只有 257 token，到 384 时显存还会高一些；桌面程序另占约 2 GB（含 Wallpaper Engine）。交接里那次本机全量复现在第 9 次更新、采样阶段显存溢出，原因没有查清。
-- **第二次启动（正式运行）**：PID 40352，2026-11-28 23:11 EST 由用户启动。前 10 次更新 4 min 58 s（约 33 s／次），主进程内存稳定在约 2.2 GB，系统可用内存约 65 GB，`grad_norm` 0.28–0.31，采样参数与 `--temperature 1.0` 一致，没有非有限梯度。预计 11-29 05:00–06:00 EST 前后结束。
-- **预计耗时**（按加上限后的 36 s／次）：训练 405 次更新约 4–4.5 h（开头读数据库会慢一些），2 次 tune 评估估计各 1–1.5 h，合计约 6–8 h。
+- **第二次启动**（PID 40352，2026-11-28 23:11 EST）：内存稳定在约 2.2 GB，稳态每次更新 22–30 s，没有非有限梯度；**第 63 次更新时在采样的预填充阶段真正显存溢出**（`Tried to allocate 2.35 GiB … 12.72 GiB allowed`：32 条序列一起补齐到约 4000 token）。日志 `logs/attempt2_default_local.*`，输出目录已删。
+- **采样拆批与注意力（2026-11-29 查明）**：
+  - 不能用 TRL 的 `steps_per_generation` 拆：默认 `loss_type="dapo"` 的分母是生成批里全部 completion 的 token 数，拆了就变成每个 prompt 单独归一化，梯度约放大 4 倍，实验就变了。
+  - 改为 `--generation-chunk N`：子类重写 `_generate_single_turn`，分块调 `generate()` 再拼接（TRL 返回不带填充的列表，下游打分、优势和 loss 不变，只有采样随机数序列不同）。
+  - 每块 8 条时立刻溢出（`sdpa_attention_forward` 要 6.86 GiB）：批内没有填充时 transformers 传 `enable_gqa=True`，而这台 Windows 的 torch 没有 FlashAttention，efficient 核不支持 GQA（小测试两者都报 `No available kernel`），于是退到 math 核，显存随 prompt 长度平方增长。块里两个 prompt 恰好等长时 16 条也会踩到。
+  - 加 `--sdpa-repeat-kv`（先展开 KV 头，再走 efficient 核，数值等价）。最长 8 条 prompt 的压力测试：每块 8 条峰值 7.0 GiB、67 s／次；每块 16 条峰值 6.4 GiB、51 s／次。选 16。
+  - 两个选项默认关闭，ICE 行为不变；**这两处改动还没提交**（运行目录与仓库工作区的 `train/grpo.py` md5 都是 `888e348b`）。
+- **第三次启动（正式运行）**：PID 44784，2026-11-29 00:11 EST 由用户启动，启动脚本已加 `--generation-chunk 16 --sdpa-repeat-kv`（`grpo_args.json` 里有记录）。前 3 次更新约 34 s／次，主进程内存约 2.2 GB，采样参数与 `--temperature 1.0` 一致。会话结束时没有在盯它。
+- **预计耗时**（第二次启动稳态 22–30 s／次，拆批估计再慢 20–30%）：训练 405 次更新约 3.5–4.5 h，2 次 tune 评估估计各 1–1.5 h，合计约 6–7.5 h。
 - **查看进度**：`grep -o "[0-9]*/405 \[[^]]*\]" logs/default_local.err | tail -1`；丢弃数与报错：`grep -E "Non-finite|Forward passes dropped|out of memory|Error" logs/default_local.*`。
 - **还要盯内存**：`tasklist /FI "PID eq <PID>"` 的内存应稳定在几 GB；再涨到几十 GB 就是外溢又出现了，请用户停掉（代理停用户启动的进程会被权限检查拒绝）。
 - 显存溢出（真正的 OOM 报错）的话，先关掉占 GPU 的桌面程序原样重跑（先删 `checkpoints/grpo_default_local`）；还不行再考虑调小 `--max-prompt-length`，那会改变训练集，要先问用户。
@@ -262,7 +274,7 @@ ICE 停摆时的后备：默认组在本机跑一遍（用户 2026-11-28 决定�
 ## 本机环境（Windows）
 
 - conda 环境 `slm-sql`：Python 3.12.16、torch 2.11.0+cu128、transformers 4.57.1、peft 0.17.1、trl 0.25.1。没有 pytest，测试用 `python -m unittest tests.test_grpo_reward -v`。
-- `D:\slm-sql-data\bird\`：BIRD dev 数据库（`dev_databases`，1.4 GB）和 `dev.zip`。`D:\slm-sql-data\smoke\`：冒烟用的 dev 错句、GRPO 数据文件和 probe 输出，以及 `nan_debug\`（见"NaN 梯度"一节），可随时删。本机冒烟命令的数据路径都指向这里，不放进 Google Drive 同步的仓库目录。
+- `D:\slm-sql-data\bird\`：BIRD dev 数据库（`dev_databases`，1.4 GB）和 `dev.zip`。`D:\slm-sql-data\smoke\`：冒烟用的 dev 错句、GRPO 数据文件和 probe 输出，以及 `nan_debug\`（见"NaN 梯度"一节）和 `mem_debug\`（`mem_probe.py` 与各次显存测试的日志，见"本机后备运行"），可随时删。`D:\slm-sql-data\local_run\`、`bird_train\` 见"本机后备运行"。本机冒烟命令的数据路径都指向这里，不放进 Google Drive 同步的仓库目录。
 - 仓库里的 `data/bird/` 有 dev 的 prompt 文件（`utils/download_bird.py` 下载，已被 `.gitignore` 忽略）。
 - 工作区文件是 CRLF（`core.autocrlf=true`），仓库里是 LF；新写的 `grpo/config.sh`、`grpo/jobs/*.sbatch` 在工作区里是 LF。
 - 控制台是 GBK，脚本输出含特殊字符时先设 `PYTHONIOENCODING=utf-8`。
