@@ -1,15 +1,43 @@
 # GRPO 分支交接（Method 2 stage 2）
 
-只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 01:27 EST（第八次会话收尾：两个本机选项提交并推送为 `71f5c7c`；本机 `default_local` 盯了一小时，一切正常，01:25 到第 125／405 次更新；排好了 `t07_local`，等 `default_local` 正常结束后自动启动；ICE 登录节点 01:22–01:26 连试 4 次都连不上，两个作业状态仍不明；没有后台等待在盯）。
+只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 13:35 EST（第十一次会话：本机 6 次 tune probe 和三组 tune 评测都跑完，结果见下；ICE 13:13 连试 2 次超时）。
 
-**最后一次检查（01:25 EST）**：本机 `default_local`（PID 44784）第 125／405 次更新，进度条估计训练还剩约 2 h 17 min（另有第 200、400 步两次 tune 评估，各约 1–1.5 h），内存 2.2 GB，GPU 占用 13.0／16.3 GB、利用率 99%，没有非有限梯度和报错，`All reward functions returned None` 共 2 次；排队进程（PID 9296）在，日志只有 `waiting for default_local PID 44784`。ICE：`ssh ice` 三次 `Connection closed by 128.61.254.154`、一次 `Connection to 128.61.254.151 port 22 timed out`。
+**本机 tune probe 已完成**（`D:\slm-sql-data\local_run\slm-sql-experiment\run_probe_local.ps1`，11:02 启动，13:00 `all probes finished`，6 次退出码都是 0，每次约 19–20 min，峰值显存 3.9 GiB）。每次 tune 354 条 × 8 个样本，`--batch-prompts 2 --cuda-memory-fraction 0.8 --sdpa-repeat-kv`。输出（相对运行目录）：`outputs/sft/grpo/probe_tune_sft_local{,_evalsampling}.jsonl`、`outputs/grpo_default_local/probe_tune{,_evalsampling}.jsonl`、`outputs/grpo_t07_local/probe_tune{,_evalsampling}.jsonl`；日志 `logs/probe_*.{out,err}`、`logs/probe_local.log`。
+
+**结果**（6 次都打分的 348 条 prompt 上算，2784 个样本；执行失败含无 SQL；"有信号无修对"= 奖励不全相同但没有修对）：
+
+| | 每样本修对率 | 执行失败 | 抄原句 | 至少修对一次 | 奖励不全相同 | 有信号无修对 | `wrong_result`（159）／`sql_error`（189）每样本修对率 |
+|---|---|---|---|---|---|---|---|
+| SFT T=1.0 | 5.21%（145） | 63.0% | 2.95% | 22.1% | 35.6% | 13.5% | 4.95%／5.42% |
+| `default_local` T=1.0 | 5.50%（153） | 61.4% | 1.62% | 24.1% | 32.2% | 8.0% | 4.40%／6.42% |
+| `t07_local` T=1.0 | 6.65%（185） | 62.6% | 1.44% | 27.0% | 34.2% | 7.2% | 5.03%／8.00% |
+| SFT eval-sampling | 7.47%（208） | 54.6% | 3.09% | 25.9% | 37.1% | 11.5% | 7.08%／7.80% |
+| `default_local` eval-sampling | 7.83%（218） | 52.4% | 1.29% | 25.3% | 30.2% | 5.5% | 6.21%／9.19% |
+| `t07_local` eval-sampling | 8.69%（242） | 52.9% | 1.15% | 28.2% | 32.5% | 4.9% | 8.02%／9.26% |
+
+- 与本机 SFT 的配对差（按 prompt 重抽 5000 次的 bootstrap，95% 区间，未做多重比较校正）：`default_local` T=1.0 +0.29 pp [−0.75, +1.36]，eval +0.36 pp [−0.72, +1.44]；`t07_local` T=1.0 +1.44 pp [+0.36, +2.55]，eval +1.22 pp [+0.14, +2.30]。每组只有一次采样种子；同一 SFT 检查点 ICE 与本机差 0.9 pp。
+- 结论：默认组与 SFT 无可分辨差别；`TEMP=0.7` 组两种采样下都高约 1.2–1.4 pp，区间下限贴近 0，算弱证据。两组 GRPO 的抄原句率都降到 SFT 的一半左右，提升主要在 `sql_error` 原句上。
+- 计算脚本是临时的（`$TEMP/probe_analysis/analyze.py`），没进仓库。
+- SFT 基线在本机重跑是用户 2026-11-29 选的：ICE 的基线（`D:\slm-sql-data\ice\...\outputs\sft\grpo\probe_tune_sft.jsonl` 4.34%、`probe_tune_sft_evalsampling.jsonl` 7.59%）是 H100、每批 4 个 prompt，与本机采样随机数序列不同，只作参照。
+- 冒烟输出在 `D:\slm-sql-data\smoke\probe_local\`，可删。
+
+**本机 tune 评测（`sft/jobs/10`、`11` 的本机版，`SKIP_BASELINES=1`）已完成**（用户 2026-11-29 选在本机跑、先不加超参数组）。脚本 `D:\slm-sql-data\local_run\tune_eval_local.sh`，生成经包装 `D:\slm-sql-data\local_run\regen_local.py`（只加 `torch.cuda.set_per_process_memory_fraction(0.8)` 再 `runpy` 调 `generate.run_regenerate`），`--batch-size 16`、T=0.7、top_p=0.95、seed 6604，与 ICE 相同。13:18–13:29 跑完，每组生成约 3 min，峰值显存 3.9 GiB。`y1` 用 ICE 的 `tune_greedy.jsonl`／`tune_greedy_eval.json`（拷进运行目录 `outputs/sft/`，sha256 与 ICE 的 `tune_oracle_sft.metadata.json` 一致）。参考答案 `data/bird/train_sql_generate_omnisql_bird.json` 13:17 用 `utils.download_bird --split train` 下到运行目录，revision `36c191b`，483 条 `reference_sql`、`db_id` 与 ICE 评测逐条一致。输出在运行目录 `outputs/sft/tune_oracle_{sft_local,grpo_default_local,grpo_t07_local}{.jsonl,_eval.json,_comparison.json}`，日志 `logs/tune_eval_local.log`、`logs/tune_gen_*`。
+
+| 组（每条错句采一次） | 修对 | either-correct EX | regression |
+|---|---|---|---|
+| ICE SFT（参照） | 28／358 = 7.82% | 31.68% | 0 |
+| 本机 SFT | 22／358 = 6.15% | 30.43% | 0 |
+| `default_local` | 30／358 = 8.38% | 32.09% | 0 |
+| `t07_local` | 28／358 = 7.82% | 31.68% | 0 |
+
+- 与本机 SFT 的不一致对：`default_local` 只它修对 16、只 SFT 修对 8（符号检验双侧 p ≈ 0.15）；`t07_local` 15 对 9（p ≈ 0.31）。同一 SFT 检查点 ICE 与本机差 6 题。每条只采一次，噪声比 probe（8 个样本）大；两组谁高与 probe 的排序相反，说明这里分不出两组。
+- 冒烟输出在 `D:\slm-sql-data\smoke\regen_local\`（最长 16 条，17 s），可删。
 
 **下个会话的任务：**
-1. **看本机后备运行 `default_local`**（PID 44784，2026-11-29 00:11 EST 由用户启动，见"本机后备运行"一节）：进程还在不在、到第几步、内存有没有涨、有没有 `Non-finite`／`out of memory`／`Traceback`。预计 11-29 06:00–08:00 EST 前后结束。跑完后按 ICE 那组的"作业结束后"同样处理：记丢弃数、耗时、峰值显存、`All reward functions returned None` 次数、第 200、400 步的 tune 指标，再对 `final` 做 tune probe（T=1.0 和 `--eval-sampling` 各一遍，命令照 `grpo/jobs/03_probe.sbatch` 的 tune 段）。注意 `grpo/probe.py` 没有 `--cuda-memory-fraction`、`--generation-chunk`、`--sdpa-repeat-kv`，默认每批 4 个 prompt × 8 = 32 条序列，本机直接跑很可能踩到同样的显存外溢／溢出：要么先给 probe 加这几个选项并冒烟，要么等 ICE 恢复后在 ICE 上跑。本机 GPU 此时被排队的 `t07_local` 占着（见下一条）。
-2. **看排队的 `t07_local`**（见"本机后备运行"的"排队"一条）：`logs/queue_t07_local.log` 写了有没有启动；启动了就和 `default_local` 一样盯进度、内存和报错，预计再跑 6–7.5 h。
-3. **查两个 ICE 作业**（7406891、7406892）：第一条命令 `ssh ice 'sacct -j 7406891,7406892 -X -o JobID,JobName%10,State,Start,Elapsed,Timelimit,ExitCode,NodeList'`。2026-11-28 16:09 EST 提交，22:27 还在排队，原因是全集群停摆（见"在 ICE 上的发现"）；23:40–00:00 和 11-29 01:22–01:26 登录节点一直 `Connection closed` 或超时，没查到新状态；11-29 上午仍连不上或仍停摆，就建议用户给 PACE support 发工单。跑完后从"接下来的顺序"第 3 步的"作业结束后"开始做。本机这组先跑完的话，ICE 的 7406891 要不要取消，问用户；`t07_local` 与 7406892 的关系相同。
+1. **定后面的事**：tune 上的 probe 与评测都已向用户报告。待定：选哪个检查点跑 dev（dev 只在最后跑一次）、要不要换种子重训检验 `t07` 的差距、dev 在本机还是 ICE 跑。
+2. **ICE 的两个作业**（7406891 `default_v2`、7406892 `t07_v2`）：用户 2026-11-29 决定先不取消。下次能连上就用 `sacct` 看一眼；如果开始跑了，向用户报告，问要不要取消。连接仍时断时续，一次失败就多试几次。
 
-NaN 的根因还没找到，见"NaN 梯度"一节。
+NaN 的根因还没找到，见"NaN 梯度"一节。本机两组各 1620 个 micro-batch，一个都没有丢弃。
 
 ## 已定的事
 
@@ -20,7 +48,7 @@ NaN 的根因还没找到，见"NaN 梯度"一节。
 
 ## 当前状态
 
-- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 推到本文件的最新提交；以后推送前仍先问用户。工作区没有未提交的跟踪文件。
+- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`）、`6571e5d`（probe 的本机显存选项，用户 2026-11-29 同意提交并推送），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 推到本文件的最新提交；以后推送前仍先问用户。工作区没有未提交的跟踪文件。
 - ICE 上的快照是 `206a508`（远端 `.git-commit` 记着提交号，2026-11-28 上传，`train/grpo.py` 等 4 个文件的 md5 与本地提交一致）。7387197–7387496 是在 `3859528` 加工作区脚本的状态下提交的，脚本内容与 `a4c9c37` 逐字相同；7390843–7390845 和 7394631–7394633 是在 `d652b80` 快照下提交的；7406891、7406892 是在 `206a508` 快照下提交的。
 - 仓库根目录的 `Final Report Experiment Plan….docx` 未跟踪，不提交。
 
@@ -33,7 +61,7 @@ NaN 的根因还没找到，见"NaN 梯度"一节。
 | `generate/run_bird.py`、`run_regenerate.py` | 元数据用 `GENERATION_VERSION`；`run_bird` 补写 `batch_size`、`generation_version` | 本机：续跑成功，换 batch size 被拒绝 |
 | `grpo/reward.py` | `R = r(y2) + α(r(y2) − r(y1)) − λ·copied − no_sql`；每条完成写进 `completions.jsonl` | `tests/test_grpo_reward.py` 15 个测试，本机与 ICE 都通过 |
 | `grpo/build_dataset.py` | `wrong_drafts.jsonl` → `train.jsonl`／`tune.jsonl`；默认只用 greedy 原句 | 本机在 dev 错句上跑通 |
-| `grpo/probe.py` | 每个 prompt 采 8 个并打分，不训练；`--write-mixed` 留下奖励不全相同的 prompt | 本机跑通 |
+| `grpo/probe.py` | 每个 prompt 采 8 个并打分，不训练；`--write-mixed` 留下奖励不全相同的 prompt。本机用、默认关闭的 `--cuda-memory-fraction`、`--sdpa-repeat-kv`（同 `train/grpo.py`），结束时打印峰值显存（`6571e5d`）；本机另用 `--batch-prompts 2` 把每次 `generate()` 压到 16 条序列 | 本机跑通；本机长 prompt 冒烟通过（见文首） |
 | `train/grpo.py` | TRL `GRPOTrainer`；先把 SFT LoRA 合并进基座存到 `<output-dir>/init_merged`，再训练新的 LoRA。**不支持续训**。本机专用、默认关闭的三个选项：`--cuda-memory-fraction`、`--generation-chunk`、`--sdpa-repeat-kv`（见"本机后备运行"）。每个 micro-batch 反向后检查梯度，非有限就丢掉这一个 micro-batch（恢复之前累积的梯度），前 5 次把输入和 LoRA 权重存到 `<output-dir>/nan_batches/`，结束时打印 `Forward passes dropped for non-finite gradients: N` | 本机 3 步、6 步两次冒烟通过；保护：本机往两个 micro-batch 注入 NaN，训练跑完、两批被丢弃并存盘、最终权重有限 |
 | `grpo/config.sh` | GRPO 各步共用：`INIT_ADAPTER`（默认 `checkpoints/sft_lora/final`）、`GRPO_DATA=grpo/data/<TAG>`、`GRPO_OUT=outputs/<TAG>/grpo` | — |
 | `grpo/jobs/00_setup_env.sbatch` | CPU：在 `<仓库上级>/conda-envs/sql_dev` 建环境、缓存模型、跑奖励测试 | ICE 作业 7387122 完成 |
@@ -155,12 +183,12 @@ NaN 的根因还没找到，见"NaN 梯度"一节。
 
 3. **训练先跑两组**：默认超参数和 `TEMP=0.7`；其余几组（见"超参数与消融"）看时间再加。单作业 卡数 × `--time` ≤ 16 GPU-hours，同时在跑合计 ≤ 32。第一批崩溃后，**2026-11-28 16:09 EST 重新提交**（用户同意，带 NaN 保护的快照 `206a508`，`--time` 8 h）：
 
-   | 作业 | 内容 | 输出 | 状态（2026-11-28 22:27 EST） |
+   | 作业 | 内容 | 输出 | 状态（2026-11-29 10:48 EST） |
    |---|---|---|---|
-   | 7406891 `grpo04` | `RUN_NAME=default_v2 sbatch grpo/jobs/04_train.sbatch` | `checkpoints/grpo_default_v2/` | 排队 6 h 18 min（`Priority`），没有预计开始时间 |
-   | 7406892 `grpo04` | `RUN_NAME=t07_v2 TEMP=0.7 sbatch grpo/jobs/04_train.sbatch` | `checkpoints/grpo_t07_v2/` | 排队 6 h 18 min（`Priority`），没有预计开始时间 |
+   | 7406891 `grpo04` | `RUN_NAME=default_v2 sbatch grpo/jobs/04_train.sbatch` | `checkpoints/grpo_default_v2/` | `PENDING`，`Start Unknown`（11-28 22:27 时原因是 `Priority`） |
+   | 7406892 `grpo04` | `RUN_NAME=t07_v2 TEMP=0.7 sbatch grpo/jobs/04_train.sbatch` | `checkpoints/grpo_t07_v2/` | `PENDING`，`Start Unknown` |
 
-   - 卡型、实际开始时间、启动时打印的采样参数还没有核对（会话关闭时作业还没开始），下个会话从 `sacct` 和 `.out` 开头补记。
+   - 本机两组已跑完（见"本机后备运行"），这两个作业现在是重复的；用户 2026-11-29 决定先不取消。如果它们开始跑，先向用户报告，再补记卡型、开始时间和采样参数。
 
    - 两个都是 `ice-gpu`、`--gres=gpu:1`、`-C HX00`。运行名加 `_v2` 是为了不删第一批的目录（脚本见到目录存在会拒绝）。
    - 规模：`train_mixed.jsonl` 1621 条（启动时打印 `dropped 0 longer than 4096`）、1 个 epoch、每次更新 4 个 prompt，共 405 次更新（1620 个 micro-batch）；每 100 次更新在 tune 的 354 条上评一次、存一次检查点。两组打印的采样参数都要与各自的 `--temperature` 一致。
@@ -193,12 +221,26 @@ ICE 停摆时的后备：默认组在本机跑一遍（用户 2026-11-28 决定�
   - 每块 8 条时立刻溢出（`sdpa_attention_forward` 要 6.86 GiB）：批内没有填充时 transformers 传 `enable_gqa=True`，而这台 Windows 的 torch 没有 FlashAttention，efficient 核不支持 GQA（小测试两者都报 `No available kernel`），于是退到 math 核，显存随 prompt 长度平方增长。块里两个 prompt 恰好等长时 16 条也会踩到。
   - 加 `--sdpa-repeat-kv`（先展开 KV 头，再走 efficient 核，数值等价）。最长 8 条 prompt 的压力测试：每块 8 条峰值 7.0 GiB、67 s／次；每块 16 条峰值 6.4 GiB、51 s／次。选 16。
   - 两个选项默认关闭，ICE 行为不变；2026-11-29 提交并推送（`71f5c7c`），运行目录里的 `train/grpo.py`（md5 `888e348b`）与这个提交一致。
-- **第三次启动（正式运行）**：PID 44784，2026-11-29 00:11 EST 由用户启动，启动脚本已加 `--generation-chunk 16 --sdpa-repeat-kv`（`grpo_args.json` 里有记录）。前 3 次更新约 34 s／次，主进程内存约 2.2 GB，采样参数与 `--temperature 1.0` 一致。第八次会话用 `D:\slm-sql-data\local_run\watch_default_local.sh <结束时间戳>`（每 60 s 查进程、内存、报错和进度，供 Monitor 用）盯了 00:17–01:17 EST：01:17 到第 111／405 次更新（已过第二次启动溢出的第 63 次），稳态 32–37 s／次，内存稳定在 2.2 GB，没有非有限梯度和报错，`All reward functions returned None` 1 次。之后没有在盯。
-- **排队 `t07_local`**（用户 2026-11-29 决定）：`run_t07_local.ps1` 与 `run_default_local.ps1` 只差运行名和 `--temperature 0.7`。`queue_t07_local.ps1` 以最小化窗口独立运行（PID 在 `logs/queue_t07_local.pid`），等 `default_local` 的进程退出，再等 60 s，检查 `.out` 里有 `GRPO adapter saved to` 且 `final/adapter_model.safetensors` 存在：两项都满足才调 `run_t07_local.ps1`，否则不启动，GPU 空着等下个会话查原因（用户选的）。过程写进 `logs/queue_t07_local.log`。两个脚本只做过语法检查。用户 2026-11-29 01:21 EST 已启动（队列 PID 9296），日志第一行 `waiting for default_local PID 44784`；等待之后的分支没有实际跑过，下个会话先看日志。ICE 的 7406892（`t07_v2`）与它重复，哪边先跑完用哪边，另一边要不要取消问用户。
-- **预计耗时**（第二次启动稳态 22–30 s／次，拆批估计再慢 20–30%）：训练 405 次更新约 3.5–4.5 h，2 次 tune 评估估计各 1–1.5 h，合计约 6–7.5 h。
-- **查看进度**：`grep -o "[0-9]*/405 \[[^]]*\]" logs/default_local.err | tail -1`；丢弃数与报错：`grep -E "Non-finite|Forward passes dropped|out of memory|Error" logs/default_local.*`。
-- **还要盯内存**：`tasklist /FI "PID eq <PID>"` 的内存应稳定在几 GB；再涨到几十 GB 就是外溢又出现了，请用户停掉（代理停用户启动的进程会被权限检查拒绝）。
-- 显存溢出（真正的 OOM 报错）的话，先关掉占 GPU 的桌面程序原样重跑（先删 `checkpoints/grpo_default_local`）；还不行再考虑调小 `--max-prompt-length`，那会改变训练集，要先问用户。
+- **第三次启动（正式运行）`default_local`**：PID 44784，2026-11-29 00:11 EST 由用户启动，05:33 正常结束。启动脚本加了 `--generation-chunk 16 --sdpa-repeat-kv`（`grpo_args.json` 里有记录），采样参数与 `--temperature 1.0` 一致。主进程内存全程约 2.2 GB。
+- **`t07_local`**：由 `queue_t07_local.ps1` 在 05:34 自动启动（PID 44488），10:47 正常结束。队列的检查分支实际跑通了，日志里有 `default_local finished normally; starting t07_local`。采样参数 `temperature 0.7、top_p 1.0`，主进程内存约 2.26 GB。
+- **两组结果**（日志 `logs/<RUN_NAME>.out`／`.err`，输出 `checkpoints/grpo_<RUN_NAME>/`，含 `checkpoint-100／200／300／400／405`、`final`、`init_merged`、`completions.jsonl`、`grpo_args.json`，每组约 1.3 GB）：
+
+  | | `default_local`（T=1.0） | `t07_local`（T=0.7） |
+  |---|---|---|
+  | `Training took`（含 2 次 tune 评估） | 321.8 min | 312.4 min |
+  | 丢弃的 micro-batch（共 1620 个） | 0 | 0 |
+  | 峰值显存（PyTorch 统计） | 8.0 GiB | 8.0 GiB |
+  | `All reward functions returned None` | 22 次（约 5.4%） | 22 次 |
+  | 每次 tune 评估用时 | 2877 s、2737 s | 2746 s、2756 s |
+  | 第 200 步：修对／执行失败／抄原句 | 6.29%／61.3%／1.73% | 8.86%／53.4%／1.66% |
+  | 第 400 步：修对／执行失败／抄原句 | 5.90%／59.4%／1.87% | 8.51%／53.7%／1.38% |
+  | 第 200／400 步奖励全相同的 prompt | 66.4%／67.2% | 68.6%／69.5% |
+  | 第 200／400 步 KL | 0.0040／0.0048 | 0.0077／0.0079 |
+
+  - 训练内的 tune 评估用的是各组自己的训练温度，两列不能横向比；和 SFT 基线 probe（T=1.0 4.34%，评测采样 7.59%）的打分流程也不同，只能粗略对照。两组都是第 400 步比第 200 步略低。结论要等 `final` 在同一采样设置下做完 probe。
+  - 这两组的 tune 评估每 200 步一次（ICE 版是每 100 步一次），卡型也不同，所以不和 ICE 结果逐位对照。
+- **本机启动长进程的做法**：代理用 `Start-Process` 起脱离会话的进程，会被自动权限检查拒绝，所以写好 `.ps1` 交给用户运行（`powershell -NoProfile -ExecutionPolicy Bypass -File <脚本>`）。代理同样停不了用户启动的进程，要停时请用户自己停。盯进度用 `D:\slm-sql-data\local_run\watch_default_local.sh`（每 60 s 查进程、内存、报错和进度，给 Monitor 用；进程名和日志名要按新任务改）。
+- **盯内存**：`tasklist /FI "PID eq <PID>"` 的内存应稳定在几 GB；涨到几十 GB 就是显存外溢又出现了。真的显存溢出（OOM 报错）时，先关掉占 GPU 的桌面程序，原样重跑；还不行再考虑调小 `--max-prompt-length`，这会改变数据，要先问用户。
 
 ## 在 ICE 上的发现
 
@@ -270,7 +312,7 @@ ICE 停摆时的后备：默认组在本机跑一遍（用户 2026-11-28 决定�
 
 用户 2026-11-27 要求：项目做完后提醒删除，执行前让用户确认。
 
-- Windows 本机：conda 环境 `slm-sql`（`conda env remove -n slm-sql`）、`D:\slm-sql-data\`。其中 `D:\slm-sql-data\ice\` 是从 ICE 取回的结果，删之前先确认报告要用的已另存。
+- Windows 本机：conda 环境 `slm-sql`（`conda env remove -n slm-sql`）、`D:\slm-sql-data\`。其中 `D:\slm-sql-data\ice\` 是从 ICE 取回的结果，`D:\slm-sql-data\local_run\` 里有本机两组 GRPO 的检查点和日志（目前报告要用的训练结果都在这里），删之前先确认报告要用的已另存。
 - ICE：整个 `~/scratch/cs7650/project/`（`conda-envs/sql_dev` 是项目环境，`slm-sql-experiment/` 是代码快照、BIRD-train 数据库、输出、检查点）。先确认结果已回收，再用 CPU 作业删：`sbatch -c 2 --mem=4G --time=01:00:00 -o ~/rm-%j.out --wrap 'rm -rf <完整路径>'`。
 - ICE 共用 HF 缓存里的 `cycloneboy/SLM-SQL-0.5B`：用 `hf cache rm`，不用 `rm -rf`。`~/scratch/conda-envs/` 下是研究项目的环境，不动。
 
