@@ -1,11 +1,14 @@
 # GRPO 分支交接（Method 2 stage 2）
 
-只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 00:15 EST（第七次会话收尾：ICE 全集群停摆，两个重提的作业仍在排队；本机 5080 跑默认组的后备运行，前两次分别因 Windows 显存外溢和采样显存溢出失败，修好后第三次启动在跑；`grpo` 分支首次推送到 `origin/grpo`；没有后台等待在盯）。
+只记当前状态，每次会话收尾整份替换。最后更新：2026-11-29 01:27 EST（第八次会话收尾：两个本机选项提交并推送为 `71f5c7c`；本机 `default_local` 盯了一小时，一切正常，01:25 到第 125／405 次更新；排好了 `t07_local`，等 `default_local` 正常结束后自动启动；ICE 登录节点 01:22–01:26 连试 4 次都连不上，两个作业状态仍不明；没有后台等待在盯）。
+
+**最后一次检查（01:25 EST）**：本机 `default_local`（PID 44784）第 125／405 次更新，进度条估计训练还剩约 2 h 17 min（另有第 200、400 步两次 tune 评估，各约 1–1.5 h），内存 2.2 GB，GPU 占用 13.0／16.3 GB、利用率 99%，没有非有限梯度和报错，`All reward functions returned None` 共 2 次；排队进程（PID 9296）在，日志只有 `waiting for default_local PID 44784`。ICE：`ssh ice` 三次 `Connection closed by 128.61.254.154`、一次 `Connection to 128.61.254.151 port 22 timed out`。
 
 **下个会话的任务：**
-1. **看本机后备运行 `default_local`**（PID 44784，2026-11-29 00:11 EST 由用户启动，见"本机后备运行"一节）：进程还在不在、到第几步、内存有没有涨、有没有 `Non-finite`／`out of memory`／`Traceback`。预计 11-29 06:00–08:00 EST 前后结束。跑完后按 ICE 那组的"作业结束后"同样处理：记丢弃数、耗时、峰值显存、`All reward functions returned None` 次数、第 200、400 步的 tune 指标，再在本机对 `final` 做 tune probe（T=1.0 和 `--eval-sampling` 各一遍，命令照 `grpo/jobs/03_probe.sbatch` 的 tune 段在运行目录里跑）。
-2. **`train/grpo.py` 的 `--generation-chunk`、`--sdpa-repeat-kv` 两处改动和本文件还没提交**：先问用户要不要提交并推送到 `origin/grpo`。
-3. **查两个 ICE 作业**（7406891、7406892）：第一条命令 `ssh ice 'sacct -j 7406891,7406892 -X -o JobID,JobName%10,State,Start,Elapsed,Timelimit,ExitCode,NodeList'`。2026-11-28 16:09 EST 提交，22:27 还在排队，原因是全集群停摆（见"在 ICE 上的发现"）；23:40–00:00 登录节点一直 `Connection closed`，没查到新状态。跑完后从"接下来的顺序"第 3 步的"作业结束后"开始做。本机这组先跑完的话，ICE 的 7406891 要不要取消，问用户。
+1. **看本机后备运行 `default_local`**（PID 44784，2026-11-29 00:11 EST 由用户启动，见"本机后备运行"一节）：进程还在不在、到第几步、内存有没有涨、有没有 `Non-finite`／`out of memory`／`Traceback`。预计 11-29 06:00–08:00 EST 前后结束。跑完后按 ICE 那组的"作业结束后"同样处理：记丢弃数、耗时、峰值显存、`All reward functions returned None` 次数、第 200、400 步的 tune 指标，再对 `final` 做 tune probe（T=1.0 和 `--eval-sampling` 各一遍，命令照 `grpo/jobs/03_probe.sbatch` 的 tune 段）。注意 `grpo/probe.py` 没有 `--cuda-memory-fraction`、`--generation-chunk`、`--sdpa-repeat-kv`，默认每批 4 个 prompt × 8 = 32 条序列，本机直接跑很可能踩到同样的显存外溢／溢出：要么先给 probe 加这几个选项并冒烟，要么等 ICE 恢复后在 ICE 上跑。本机 GPU 此时被排队的 `t07_local` 占着（见下一条）。
+2. **看排队的 `t07_local`**（见"本机后备运行"的"排队"一条）：`logs/queue_t07_local.log` 写了有没有启动；启动了就和 `default_local` 一样盯进度、内存和报错，预计再跑 6–7.5 h。
+3. **查两个 ICE 作业**（7406891、7406892）：第一条命令 `ssh ice 'sacct -j 7406891,7406892 -X -o JobID,JobName%10,State,Start,Elapsed,Timelimit,ExitCode,NodeList'`。2026-11-28 16:09 EST 提交，22:27 还在排队，原因是全集群停摆（见"在 ICE 上的发现"）；23:40–00:00 和 11-29 01:22–01:26 登录节点一直 `Connection closed` 或超时，没查到新状态；11-29 上午仍连不上或仍停摆，就建议用户给 PACE support 发工单。跑完后从"接下来的顺序"第 3 步的"作业结束后"开始做。本机这组先跑完的话，ICE 的 7406891 要不要取消，问用户；`t07_local` 与 7406892 的关系相同。
+4. **本文件在 `71f5c7c` 之后的修改还没提交**：问用户要不要提交并推送。
 
 NaN 的根因还没找到，见"NaN 梯度"一节。
 
@@ -18,7 +21,7 @@ NaN 的根因还没找到，见"NaN 梯度"一节。
 
 ## 当前状态
 
-- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），推到 `020c9be`；以后推送前仍先问用户。**工作区里 `train/grpo.py` 的 `--generation-chunk`、`--sdpa-repeat-kv` 和本文件的修改还没提交。**
+- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 推到 `71f5c7c`；以后推送前仍先问用户。工作区里只有本文件在 `71f5c7c` 之后的修改没提交。
 - ICE 上的快照是 `206a508`（远端 `.git-commit` 记着提交号，2026-11-28 上传，`train/grpo.py` 等 4 个文件的 md5 与本地提交一致）。7387197–7387496 是在 `3859528` 加工作区脚本的状态下提交的，脚本内容与 `a4c9c37` 逐字相同；7390843–7390845 和 7394631–7394633 是在 `d652b80` 快照下提交的；7406891、7406892 是在 `206a508` 快照下提交的。
 - 仓库根目录的 `Final Report Experiment Plan….docx` 未跟踪，不提交。
 
@@ -190,8 +193,9 @@ ICE 停摆时的后备：默认组在本机跑一遍（用户 2026-11-28 决定�
   - 改为 `--generation-chunk N`：子类重写 `_generate_single_turn`，分块调 `generate()` 再拼接（TRL 返回不带填充的列表，下游打分、优势和 loss 不变，只有采样随机数序列不同）。
   - 每块 8 条时立刻溢出（`sdpa_attention_forward` 要 6.86 GiB）：批内没有填充时 transformers 传 `enable_gqa=True`，而这台 Windows 的 torch 没有 FlashAttention，efficient 核不支持 GQA（小测试两者都报 `No available kernel`），于是退到 math 核，显存随 prompt 长度平方增长。块里两个 prompt 恰好等长时 16 条也会踩到。
   - 加 `--sdpa-repeat-kv`（先展开 KV 头，再走 efficient 核，数值等价）。最长 8 条 prompt 的压力测试：每块 8 条峰值 7.0 GiB、67 s／次；每块 16 条峰值 6.4 GiB、51 s／次。选 16。
-  - 两个选项默认关闭，ICE 行为不变；**这两处改动还没提交**（运行目录与仓库工作区的 `train/grpo.py` md5 都是 `888e348b`）。
-- **第三次启动（正式运行）**：PID 44784，2026-11-29 00:11 EST 由用户启动，启动脚本已加 `--generation-chunk 16 --sdpa-repeat-kv`（`grpo_args.json` 里有记录）。前 3 次更新约 34 s／次，主进程内存约 2.2 GB，采样参数与 `--temperature 1.0` 一致。会话结束时没有在盯它。
+  - 两个选项默认关闭，ICE 行为不变；2026-11-29 提交并推送（`71f5c7c`），运行目录里的 `train/grpo.py`（md5 `888e348b`）与这个提交一致。
+- **第三次启动（正式运行）**：PID 44784，2026-11-29 00:11 EST 由用户启动，启动脚本已加 `--generation-chunk 16 --sdpa-repeat-kv`（`grpo_args.json` 里有记录）。前 3 次更新约 34 s／次，主进程内存约 2.2 GB，采样参数与 `--temperature 1.0` 一致。第八次会话用 `D:\slm-sql-data\local_run\watch_default_local.sh <结束时间戳>`（每 60 s 查进程、内存、报错和进度，供 Monitor 用）盯了 00:17–01:17 EST：01:17 到第 111／405 次更新（已过第二次启动溢出的第 63 次），稳态 32–37 s／次，内存稳定在 2.2 GB，没有非有限梯度和报错，`All reward functions returned None` 1 次。之后没有在盯。
+- **排队 `t07_local`**（用户 2026-11-29 决定）：`run_t07_local.ps1` 与 `run_default_local.ps1` 只差运行名和 `--temperature 0.7`。`queue_t07_local.ps1` 以最小化窗口独立运行（PID 在 `logs/queue_t07_local.pid`），等 `default_local` 的进程退出，再等 60 s，检查 `.out` 里有 `GRPO adapter saved to` 且 `final/adapter_model.safetensors` 存在：两项都满足才调 `run_t07_local.ps1`，否则不启动，GPU 空着等下个会话查原因（用户选的）。过程写进 `logs/queue_t07_local.log`。两个脚本只做过语法检查。用户 2026-11-29 01:21 EST 已启动（队列 PID 9296），日志第一行 `waiting for default_local PID 44784`；等待之后的分支没有实际跑过，下个会话先看日志。ICE 的 7406892（`t07_v2`）与它重复，哪边先跑完用哪边，另一边要不要取消问用户。
 - **预计耗时**（第二次启动稳态 22–30 s／次，拆批估计再慢 20–30%）：训练 405 次更新约 3.5–4.5 h，2 次 tune 评估估计各 1–1.5 h，合计约 6–7.5 h。
 - **查看进度**：`grep -o "[0-9]*/405 \[[^]]*\]" logs/default_local.err | tail -1`；丢弃数与报错：`grep -E "Non-finite|Forward passes dropped|out of memory|Error" logs/default_local.*`。
 - **还要盯内存**：`tasklist /FI "PID eq <PID>"` 的内存应稳定在几 GB；再涨到几十 GB 就是外溢又出现了，请用户停掉（代理停用户启动的进程会被权限检查拒绝）。
