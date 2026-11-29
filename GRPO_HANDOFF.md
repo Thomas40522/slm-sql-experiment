@@ -1,8 +1,8 @@
 # GRPO 分支交接（Method 2 stage 2）
 
-只记当前状态，每次会话收尾整份替换。最后更新：2026-11-28 22:35 EST（第七次会话：两个重提的作业仍在排队，ICE 全集群卡住，见"在 ICE 上的发现"；`grpo` 分支首次推送到 `origin/grpo`。第六次会话：第一批两组训练都因 NaN 梯度中途崩溃；`train/grpo.py` 加了"丢掉梯度非有限的 micro-batch"的保护，两组以 `default_v2`、`t07_v2` 重新提交；没有后台等待在盯）。
+只记当前状态，每次会话收尾整份替换。最后更新：2026-11-28 23:00 EST（第七次会话：两个重提的作业仍在排队，ICE 全集群卡住，见"在 ICE 上的发现"；`grpo` 分支首次推送到 `origin/grpo`；本机 5080 准备好默认组的后备运行，由用户自己启动，见"本机后备运行"。第六次会话：第一批两组训练都因 NaN 梯度中途崩溃；`train/grpo.py` 加了"丢掉梯度非有限的 micro-batch"的保护，两组以 `default_v2`、`t07_v2` 重新提交；没有后台等待在盯）。
 
-**下个会话的任务：查两个作业（7406891、7406892）跑完没有，取回并核对结果，看丢了多少个 micro-batch，再给两组的检查点做 tune 上的 probe 和评测。** 从"接下来的顺序"第 3 步的"作业结束后"开始做；第一条命令是 `ssh ice 'sacct -j 7406891,7406892 -X -o JobID,JobName%10,State,Start,Elapsed,Timelimit,ExitCode,NodeList'`。两个作业 2026-11-28 16:09 EST 提交，22:27 还在排队（`Priority`，没有预计开始时间）：不是排在别人后面，是 ICE 全集群停摆（所有分区 0 个在跑的作业，见"在 ICE 上的发现"）；开始后全程预计约 6.2 h（见第 3 步），最晚不超过开始后 8 h，所以结束时间取决于什么时候排到：18:00 前开始的话在 11-29 00:15 EST 前后结束。NaN 的根因还没找到，见"NaN 梯度"一节。
+**下个会话先看本机后备运行 `default_local`**（见"本机后备运行"一节）：进程还在不在、到第几步、有没有丢 micro-batch、有没有显存溢出。**然后查两个 ICE 作业（7406891、7406892）跑完没有，取回并核对结果，看丢了多少个 micro-batch，再给两组的检查点做 tune 上的 probe 和评测。** 从"接下来的顺序"第 3 步的"作业结束后"开始做；第一条命令是 `ssh ice 'sacct -j 7406891,7406892 -X -o JobID,JobName%10,State,Start,Elapsed,Timelimit,ExitCode,NodeList'`。两个作业 2026-11-28 16:09 EST 提交，22:27 还在排队（`Priority`，没有预计开始时间）：不是排在别人后面，是 ICE 全集群停摆（所有分区 0 个在跑的作业，见"在 ICE 上的发现"）；开始后全程预计约 6.2 h（见第 3 步），最晚不超过开始后 8 h，所以结束时间取决于什么时候排到：18:00 前开始的话在 11-29 00:15 EST 前后结束。NaN 的根因还没找到，见"NaN 梯度"一节。
 
 ## 已定的事
 
@@ -169,6 +169,21 @@
 4. 每组跑 `sft/jobs/10`、`11`（`SFT_MODEL=checkpoints/grpo_<RUN_NAME>/final SFT_NAME=grpo_<RUN_NAME> SKIP_BASELINES=1`，提交时带 `CONDA_ENVS_PATH`，并在命令行加 `-p ice-gpu --gres=gpu:1 -C HX00` 覆盖头部写死的 H200）。基线三组已跑完（7390843／7390844）。dev 只在最后跑一次。
    - 卡型：学期级 ICE 指南要求前后对比的作业用同一卡型。这里的 tune 评测是 T=0.7 采样，代理判断卡型不同相当于换一次随机种子，所以基线用了 `HX00`；用户 2026-11-27 知情，没有要求改。基线三组和 probe 实际都落在 H100，要严格对齐就把之后的评测钉 `-C H100`。
 5. 回收：各组的 `grpo_args.json`、`trainer_state.json`、`completions.jsonl`、tune 的评测与比较 JSON、probe 的 summary、`y1` 的预测与评测；最终检查点的 adapter。远端留什么写回本文件。
+
+## 本机后备运行（RTX 5080，2026-11-28 准备）
+
+ICE 停摆时的后备：默认组在本机跑一遍（用户 2026-11-28 决定）；ICE 的 7406891 保留排队，哪边先跑完用哪边。超参数与 `default_v2` 相同，**tune 评估改成每 200 步一次**（用户选的），另加 `--cuda-memory-fraction 0.8` 和 `PYTORCH_CUDA_ALLOC_CONF=garbage_collection_threshold:0.8`（只影响显存分配）。本机和 ICE 卡型不同、评估次数不同（评估会消耗随机数），两边的结果不是逐位复现关系。
+
+- **Windows 上的显存外溢（2026-11-28 查明并解决）**：第一次启动（PID 23976，当时还带 `max_split_size_mb:512`）主进程内存 10 分钟内从 46 GB 涨到 69 GB，用户在第 8 次更新时手动停掉（日志 `logs/attempt1_default_local.*`）。调试包装 `D:\slm-sql-data\smoke\mem_debug\mem_probe.py` 测得：PyTorch 实际分配最多 8.5 GiB，但预留量每次采样多约 10 GB（14 → 25 → 35 GB）。Windows 驱动在显存满了以后把分配挪进系统内存、不报错，缓存分配器就从不回收；采样时 KV cache 逐 token 变长，缓存块用不上。之前本机全量复现在第 9 次更新显存溢出也是这个原因。加 `torch.cuda.set_per_process_memory_fraction(0.8)` 后，6 次更新里预留量稳定在 8.1–11.6 GB，主进程内存约 2.1 GB，每次更新 34–39 s（之前 45–80 s）。`train/grpo.py` 因此加了 `--cuda-memory-fraction`（默认不设，ICE 行为不变），2026-11-28 提交并推送（提交信息 "Add --cuda-memory-fraction to GRPO training"）；运行目录里的 `train/grpo.py`（md5 `32e87e5c`，LF）与这个提交一致，`.git-commit` 里记的 `90c8af7` 是其余文件的快照。
+- **运行目录** `D:\slm-sql-data\local_run\slm-sql-experiment\`：`git archive` 的 `90c8af7` 快照（`.git-commit`）加上面提交的 `train/grpo.py`，`checkpoints/sft_lora/final`（从仓库复制），`grpo/data/sft/{train_mixed,tune}.jsonl`（md5 与 ICE 取回的一致）。不在 Google Drive 同步目录里。
+- **数据库** `D:\slm-sql-data\bird_train\train_databases\`：从 `bird-bench.oss-cn-beijing.aliyuncs.com/train.zip`（8.9 GB，与 `sft/jobs/01` 同一来源）解压，70 个库、31 GB，训练和 tune 用到的 66 个库都在。`train.zip` 与解出的 `train/` 还在，可删。
+- **启动**：用户自己运行 `powershell -NoProfile -ExecutionPolicy Bypass -File run_default_local.ps1`（代理用 `Start-Process` 起脱离会话的进程被自动权限检查拒绝，所以由用户启动）。脚本起一个最小化窗口的独立进程，输出 `logs/default_local.out`／`.err`，PID 与启动时间在 `logs/default_local.pid`，检查点在 `checkpoints/grpo_default_local/`（目录已存在就拒绝）。
+- **压力测试**（`train_mixed.jsonl` 里最长的 8 条 prompt，3846–4084 token，2 次更新）：峰值显存 11.4 GiB（PyTorch 分配量），每次更新约 41 s，丢弃 0。completion 最长只有 257 token，到 384 时显存还会高一些；桌面程序另占约 2 GB（含 Wallpaper Engine）。交接里那次本机全量复现在第 9 次更新、采样阶段显存溢出，原因没有查清。
+- **第二次启动（正式运行）**：PID 40352，2026-11-28 23:11 EST 由用户启动。前 10 次更新 4 min 58 s（约 33 s／次），主进程内存稳定在约 2.2 GB，系统可用内存约 65 GB，`grad_norm` 0.28–0.31，采样参数与 `--temperature 1.0` 一致，没有非有限梯度。预计 11-29 05:00–06:00 EST 前后结束。
+- **预计耗时**（按加上限后的 36 s／次）：训练 405 次更新约 4–4.5 h（开头读数据库会慢一些），2 次 tune 评估估计各 1–1.5 h，合计约 6–8 h。
+- **查看进度**：`grep -o "[0-9]*/405 \[[^]]*\]" logs/default_local.err | tail -1`；丢弃数与报错：`grep -E "Non-finite|Forward passes dropped|out of memory|Error" logs/default_local.*`。
+- **还要盯内存**：`tasklist /FI "PID eq <PID>"` 的内存应稳定在几 GB；再涨到几十 GB 就是外溢又出现了，请用户停掉（代理停用户启动的进程会被权限检查拒绝）。
+- 显存溢出（真正的 OOM 报错）的话，先关掉占 GPU 的桌面程序原样重跑（先删 `checkpoints/grpo_default_local`）；还不行再考虑调小 `--max-prompt-length`，那会改变训练集，要先问用户。
 
 ## 在 ICE 上的发现
 
