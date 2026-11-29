@@ -285,12 +285,19 @@ def main():
     parser.add_argument("--merge-final", action="store_true",
                         help="Also save a full merged model to <output-dir>/final_merged.")
     parser.add_argument("--seed", type=int, default=6604)
+    parser.add_argument("--cuda-memory-fraction", type=float, default=None,
+                        help="Cap PyTorch's share of GPU memory (e.g. 0.8). On Windows the "
+                             "driver spills past full GPU memory into system RAM instead of "
+                             "failing, so the allocator never frees its cache; the cap makes "
+                             "it free cached blocks first.")
     args = parser.parse_args()
 
     if (args.batch_size * args.grad_accum) % args.num_generations != 0:
         parser.error("batch-size * grad-accum must be a multiple of num-generations.")
 
     import torch
+    if args.cuda_memory_fraction is not None:
+        torch.cuda.set_per_process_memory_fraction(args.cuda_memory_fraction)
     from peft import LoraConfig
     from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
     from trl import GRPOConfig, GRPOTrainer
