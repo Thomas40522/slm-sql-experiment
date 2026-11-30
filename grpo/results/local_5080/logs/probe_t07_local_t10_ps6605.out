@@ -1,0 +1,41 @@
+Loading checkpoints/grpo_t07_local/final on cuda...
+LoRA adapter on base model checkpoints/grpo_t07_local/init_merged
+Prompts: 354 | to score: 354 | skipped as longer than 4096 tokens: 0
+{
+  "model": "checkpoints/grpo_t07_local/final",
+  "data": "grpo\\data\\sft\\tune.jsonl",
+  "samples": 8,
+  "temperature": 1.0,
+  "top_p": 1.0,
+  "eval_sampling": false,
+  "max_prompt_length": 4096,
+  "max_completion_length": 384,
+  "batch_prompts": 2,
+  "alpha": 1.0,
+  "lam": 0.1,
+  "sql_timeout": 5.0,
+  "max_rows": 100000,
+  "seed": 6605,
+  "prompts": 354,
+  "prompts_reference_failed": 6,
+  "samples_per_prompt": 8,
+  "sample_status_counts": {
+    "sql_error": 1698,
+    "wrong_result": 898,
+    "correct": 173,
+    "too_many_rows": 7,
+    "timeout": 7,
+    "missing_sql": 1,
+    "reference_failed": 48
+  },
+  "fix_rate_per_sample": 0.0611,
+  "copy_rate_per_sample": 0.0148,
+  "no_sql_rate_per_sample": 0.0004,
+  "exec_failed_rate_per_sample": 0.6045,
+  "prompts_with_a_fix": 0.2069,
+  "prompts_all_fixed": 0.0,
+  "prompts_with_mixed_rewards": 0.2644,
+  "mean_reward": 0.1224,
+  "prompts_skipped_too_long": 0
+}
+Peak GPU memory allocated: 3.9 GiB

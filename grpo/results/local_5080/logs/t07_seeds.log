@@ -1,0 +1,45 @@
+2026-11-29T15:25:55.9782235-05:00 worker started, PID 29548, seeds 1,2
+2026-11-29T15:25:55.9847332-05:00 t07_s1_local: starting
+2026-11-29T18:10:27.2158745-05:00 t07_s1_local: exited with code 0
+2026-11-29T18:10:27.2258781-05:00 probe_t07_s1_local_t10: starting
+2026-11-29T18:31:39.1253457-05:00 probe_t07_s1_local_t10: exited with code 0
+2026-11-29T18:31:39.1278515-05:00 probe_t07_s1_local_evalsampling: starting
+2026-11-29T18:51:12.1220440-05:00 probe_t07_s1_local_evalsampling: exited with code 0
+2026-11-29T18:51:12.1230477-05:00 t07_s2_local: starting
+2026-11-29T20:32:15-0500 t07_s2_local: killed by hand at step 241/405 (user shutting down the PC); queue stopped
+2026-11-30T00:02:18.2353074-05:00 worker started, PID 21916, seeds 2,3,4,5, resample probe seed 6605
+2026-11-30T00:02:18.2425709-05:00 t07_s2_local: starting
+2026-11-30T02:46:31.2762432-05:00 t07_s2_local: exited with code 0
+2026-11-30T02:46:31.2893072-05:00 probe_t07_s2_local_t10: starting
+2026-11-30T03:06:03.8048271-05:00 probe_t07_s2_local_t10: exited with code 0
+2026-11-30T03:06:03.8048271-05:00 probe_t07_s2_local_evalsampling: starting
+2026-11-30T03:24:42.6215267-05:00 probe_t07_s2_local_evalsampling: exited with code 0
+2026-11-30T03:24:42.6215267-05:00 t07_s3_local: starting
+2026-11-30T06:07:18.5329468-05:00 t07_s3_local: exited with code 0
+2026-11-30T06:07:18.5486539-05:00 probe_t07_s3_local_t10: starting
+2026-11-30T06:27:57.7725223-05:00 probe_t07_s3_local_t10: exited with code 0
+2026-11-30T06:27:57.7725223-05:00 probe_t07_s3_local_evalsampling: starting
+2026-11-30T06:46:54.9139010-05:00 probe_t07_s3_local_evalsampling: exited with code 0
+2026-11-30T06:46:54.9139010-05:00 t07_s4_local: starting
+2026-11-30T09:27:51.0927052-05:00 t07_s4_local: exited with code 0
+2026-11-30T09:27:51.0927052-05:00 probe_t07_s4_local_t10: starting
+2026-11-30T09:47:42.2475952-05:00 probe_t07_s4_local_t10: exited with code 0
+2026-11-30T09:47:42.2475952-05:00 probe_t07_s4_local_evalsampling: starting
+2026-11-30T10:06:47.0712864-05:00 probe_t07_s4_local_evalsampling: exited with code 0
+2026-11-30T10:06:47.0712864-05:00 t07_s5_local: starting
+2026-11-30T12:48:26.2088286-05:00 t07_s5_local: exited with code 0
+2026-11-30T12:48:26.2245295-05:00 probe_t07_s5_local_t10: starting
+2026-11-30T13:08:21.5513066-05:00 probe_t07_s5_local_t10: exited with code 0
+2026-11-30T13:08:21.5513066-05:00 probe_t07_s5_local_evalsampling: starting
+2026-11-30T13:27:41.5908170-05:00 probe_t07_s5_local_evalsampling: exited with code 0
+2026-11-30T13:27:41.5908170-05:00 all seeds finished
+2026-11-30T13:27:41.6064841-05:00 probe_sft_local_t10_ps6605: starting
+2026-11-30T13:46:10.6884529-05:00 probe_sft_local_t10_ps6605: exited with code 0
+2026-11-30T13:46:10.6884529-05:00 probe_sft_local_evalsampling_ps6605: starting
+2026-11-30T14:04:02.2200945-05:00 probe_sft_local_evalsampling_ps6605: exited with code 0
+2026-11-30T14:04:02.2220943-05:00 probe_t07_local_t10_ps6605: starting
+2026-11-30T14:23:26.5674021-05:00 probe_t07_local_t10_ps6605: exited with code 0
+2026-11-30T14:23:26.5694024-05:00 probe_t07_local_evalsampling_ps6605: starting
+2026-11-30T14:41:41.8479447-05:00 probe_t07_local_evalsampling_ps6605: exited with code 0
+2026-11-30T14:41:41.8479447-05:00 all resample probes finished
+2026-11-30T14:41:41.8479447-05:00 queue finished

@@ -1,6 +1,6 @@
 # GRPO 分支交接（Method 2 stage 2）
 
-只记当前状态，每次会话收尾整份替换。最后更新：2026-11-30 18:30 EST（第十五次会话：`t07` 种子 2–5 与换 probe 采样种子 6605 的重测队列 14:41 全部跑完，退出码都是 0、丢弃 0；六个训练种子对 SFT 的差平均 +0.82 pp（T=1.0）、+1.00 pp（eval-sampling），见"`t07` 换训练种子重训"；本机 5080 已空闲；ICE 两个作业状态仍未知）。
+只记当前状态，每次会话收尾整份替换。最后更新：2026-11-30 18:30 EST（第十五次会话：`t07` 种子 2–5 与换 probe 采样种子 6605 的重测队列 14:41 全部跑完，退出码都是 0、丢弃 0；六个训练种子对 SFT 的差平均 +0.82 pp（T=1.0）、+1.00 pp（eval-sampling），见"`t07` 换训练种子重训"；本机 5080 已空闲；tune probe 的原始输出、日志与计算脚本已进仓库并推送；ICE 两个作业状态仍未知）。
 
 **本机 tune probe 已完成**（`D:\slm-sql-data\local_run\slm-sql-experiment\run_probe_local.ps1`，11:02 启动，13:00 `all probes finished`，6 次退出码都是 0，每次约 19–20 min，峰值显存 3.9 GiB）。每次 tune 354 条 × 8 个样本，`--batch-prompts 2 --cuda-memory-fraction 0.8 --sdpa-repeat-kv`。输出（相对运行目录）：`outputs/sft/grpo/probe_tune_sft_local{,_evalsampling}.jsonl`、`outputs/grpo_default_local/probe_tune{,_evalsampling}.jsonl`、`outputs/grpo_t07_local/probe_tune{,_evalsampling}.jsonl`；日志 `logs/probe_*.{out,err}`、`logs/probe_local.log`。
 
@@ -17,7 +17,7 @@
 
 - 与本机 SFT 的配对差（按 prompt 重抽 5000 次的 bootstrap，95% 区间，未做多重比较校正）：`default_local` T=1.0 +0.29 pp [−0.75, +1.36]，eval +0.36 pp [−0.72, +1.44]；`t07_local` T=1.0 +1.44 pp [+0.36, +2.55]，eval +1.22 pp [+0.14, +2.30]。每组只有一次采样种子；同一 SFT 检查点 ICE 与本机差 0.9 pp。
 - 结论：默认组与 SFT 无可分辨差别；`TEMP=0.7` 组两种采样下都高约 1.2–1.4 pp，区间下限贴近 0，算弱证据。两组 GRPO 的抄原句率都降到 SFT 的一半左右，提升主要在 `sql_error` 原句上。
-- 计算脚本是临时的（`$TEMP/probe_analysis/analyze.py`），没进仓库。
+- 计算脚本 `grpo/analysis/analyze.py`，六次 probe 的输出在仓库 `grpo/results/local_5080/`（见下文种子一节的“仓库里的数据与脚本”）。
 - SFT 基线在本机重跑是用户 2026-11-29 选的：ICE 的基线（`D:\slm-sql-data\ice\...\outputs\sft\grpo\probe_tune_sft.jsonl` 4.34%、`probe_tune_sft_evalsampling.jsonl` 7.59%）是 H100、每批 4 个 prompt，与本机采样随机数序列不同，只作参照。
 - 冒烟输出在 `D:\slm-sql-data\smoke\probe_local\`，可删。
 
@@ -56,7 +56,8 @@
 - 六组训练（原 `t07_local` 的种子 6604 与种子 1–5）各 1620 个 micro-batch，`Forward passes dropped for non-finite gradients` 都是 0；种子 1–5 的 `Training took` 是 164.2、164.1、162.4、160.8、161.5 min（没有中途 tune 评估），`All reward functions returned None` 依次 5、4、2、4、1 次；每次 probe 18–21 min。probe 的 `.err` 里没有报错。
 - 脚本 `D:\slm-sql-data\local_run\slm-sql-experiment\run_t07_seeds.ps1`（只在运行目录，没进仓库；默认 `-Seeds "2,3,4,5" -ResampleSeed 6605`），日志 `logs/t07_seeds.log`。每个种子：训练参数与 `run_t07_local.ps1` 相同，只加 `--seed N`，没有 `--eval-file`；训完接 T=1.0 与 `--eval-sampling` 两次 probe，probe 采样种子 6604。队列末尾用 probe 采样种子 6605 给 SFT（`checkpoints/sft_lora/final`）和原 `t07_local` 各重测两次。
 - 输出：`checkpoints/grpo_t07_s<N>_local/`（每组 1.3 GB）、`outputs/grpo_t07_s<N>_local/probe_tune{,_evalsampling}.jsonl`、`outputs/sft/grpo/probe_tune_sft_local{,_evalsampling}_ps6605.jsonl`、`outputs/grpo_t07_local/probe_tune{,_evalsampling}_ps6605.jsonl`；日志 `logs/t07_s<N>_local.{out,err}`、`logs/probe_t07_s<N>_local_{t10,evalsampling}.{out,err}`、`logs/probe_{sft_local,t07_local}_{t10,evalsampling}_ps6605.*`。
-- 计算脚本 `D:\slm-sql-data\local_run\analysis\seeds_all.py`（`D:/MiniConda/python.exe -I <脚本> <运行目录>`，没进仓库；同目录还有 `analyze.py`、`seed1.py`）。口径与文首 probe 相同：20 次 probe 都打分的 348 条 prompt（与原来的 348 条是同一批）、每次 2784 个样本，与本机 SFT（probe 采样种子 6604）逐题配对，按 prompt 重抽 5000 次 bootstrap 的 95% 区间，未做多重比较校正。
+- **仓库里的数据与脚本**（用户 2026-11-30 要求，检查点不进仓库）：`grpo/results/local_5080/` 按运行目录的结构放了 20 次 tune probe 的 `.jsonl` 与 summary（SFT、`default_local`、`t07_local`、种子 1–5，含 `_ps6605`）和种子队列的日志（`logs/t07_seeds.log`、`t07_s<N>_local.*`、各次 probe 的日志），共 79 个文件 18 MB，与运行目录逐字节相同（`grpo/results/.gitattributes` 是 `* -text`，不做换行转换）。计算脚本在 `grpo/analysis/`：`seeds_all.py`（下表）、`analyze.py`（文首 probe 表）、`seed1.py`；用法 `python -I grpo/analysis/seeds_all.py grpo/results/local_5080`，在仓库副本上的输出与在运行目录上的相同。检查点、dev 与 tune 评测的输出（运行目录 `outputs/sft/dev_*`、`tune_oracle_*`）、本机启动脚本仍只在 `D:\slm-sql-data\`，没有备份。
+- 口径与文首 probe 相同：20 次 probe 都打分的 348 条 prompt（与原来的 348 条是同一批）、每次 2784 个样本，与本机 SFT（probe 采样种子 6604）逐题配对，按 prompt 重抽 5000 次 bootstrap 的 95% 区间，未做多重比较校正。
 
   | 训练种子 | T=1.0 每样本修对率 | 对 SFT 的差 | eval-sampling 每样本修对率 | 对 SFT 的差 | 抄原句（T=1.0／eval） |
   |---|---|---|---|---|---|
@@ -95,7 +96,7 @@ NaN 的根因还没找到，见"NaN 梯度"一节。本机两组各 1620 个 mic
 
 ## 当前状态
 
-- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`）、`6571e5d`（probe 的本机显存选项，用户 2026-11-29 同意提交并推送），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 15:2x 推到 `f5d5878`（dev 结果）；之后本文件的提交只在本地，以后推送前仍先问用户。工作区没有未提交的跟踪文件。
+- 代码都在本地 `grpo` 分支，已提交：`c739020`（从 `origin/sft` 取来的文件）、`2ddf8be`（greedy 修复与 GRPO 代码）、`a4c9c37`（`grpo/config.sh` 与 `grpo/jobs/`）、`206a508`（`train/grpo.py` 的 NaN 梯度保护，用户 2026-11-28 同意提交）、`09d6a1c`（`--cuda-memory-fraction`）、`71f5c7c`（`--generation-chunk`、`--sdpa-repeat-kv`）、`6571e5d`（probe 的本机显存选项，用户 2026-11-29 同意提交并推送），其余是只改本文件的提交。2026-11-28 按用户要求首次推送到 `origin/grpo`（新建的远端分支，没有开 PR，没有合进 `main`），2026-11-29 15:2x 推到 `f5d5878`（dev 结果）；2026-11-30 按用户要求把 tune probe 的输出、日志与计算脚本提交进仓库（`grpo/results/local_5080/`、`grpo/analysis/`）并连同本文件推送；以后推送前仍先问用户。工作区没有未提交的跟踪文件。
 - ICE 上的快照是 `206a508`（远端 `.git-commit` 记着提交号，2026-11-28 上传，`train/grpo.py` 等 4 个文件的 md5 与本地提交一致）。7387197–7387496 是在 `3859528` 加工作区脚本的状态下提交的，脚本内容与 `a4c9c37` 逐字相同；7390843–7390845 和 7394631–7394633 是在 `d652b80` 快照下提交的；7406891、7406892 是在 `206a508` 快照下提交的。
 - 仓库根目录的 `Final Report Experiment Plan….docx` 未跟踪，不提交。
 

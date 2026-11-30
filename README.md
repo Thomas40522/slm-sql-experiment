@@ -106,6 +106,14 @@ same sampling seed for every checkpoint so the comparison is paired):
 once at T=1.0 and once with `--eval-sampling`. `--seed` in `train.grpo`
 changes only the training run (default 6604).
 
+The tune probes from the local RTX 5080 runs are in `grpo/results/local_5080/`
+(same layout as the run directory): SFT, `default_local`, `t07_local`, `t07`
+retrained with seeds 1-5, and a second sampling seed (6605) for SFT and
+`t07_local`, with the training and probe logs of the seed runs.
+`python grpo/analysis/seeds_all.py grpo/results/local_5080` prints the fix
+rate of each seed and its paired difference from SFT; `analyze.py` does the
+same for the first six probes. Checkpoints are not in the repository.
+
 On a 16 GB Windows GPU (tested on an RTX 5080), add `--cuda-memory-fraction 0.8
 --generation-chunk 16 --sdpa-repeat-kv` to `train.grpo` and
 `--cuda-memory-fraction 0.8 --sdpa-repeat-kv --batch-prompts 2` to
