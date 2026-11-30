@@ -1,6 +1,6 @@
 # GRPO 分支交接（Method 2 stage 2）
 
-只记当前状态，每次会话收尾整份替换。最后更新：2026-11-30 01:10 EST（第十四次会话收尾：删了种子 2 的半成品；队列脚本改成默认跑种子 2–5，末尾加 SFT 与原 `t07_local` 换 probe 采样种子 6605 的重测；**用户 00:02 启动了队列，正在跑，预计 11-30 约 15:00 结束**，见"`t07` 换训练种子重训"；ICE 两个作业状态仍未知）。
+只记当前状态，每次会话收尾整份替换。最后更新：2026-11-30 18:30 EST（第十五次会话：`t07` 种子 2–5 与换 probe 采样种子 6605 的重测队列 14:41 全部跑完，退出码都是 0、丢弃 0；六个训练种子对 SFT 的差平均 +0.82 pp（T=1.0）、+1.00 pp（eval-sampling），见"`t07` 换训练种子重训"；本机 5080 已空闲；ICE 两个作业状态仍未知）。
 
 **本机 tune probe 已完成**（`D:\slm-sql-data\local_run\slm-sql-experiment\run_probe_local.ps1`，11:02 启动，13:00 `all probes finished`，6 次退出码都是 0，每次约 19–20 min，峰值显存 3.9 GiB）。每次 tune 354 条 × 8 个样本，`--batch-prompts 2 --cuda-memory-fraction 0.8 --sdpa-repeat-kv`。输出（相对运行目录）：`outputs/sft/grpo/probe_tune_sft_local{,_evalsampling}.jsonl`、`outputs/grpo_default_local/probe_tune{,_evalsampling}.jsonl`、`outputs/grpo_t07_local/probe_tune{,_evalsampling}.jsonl`；日志 `logs/probe_*.{out,err}`、`logs/probe_local.log`。
 
@@ -52,29 +52,35 @@
 - 输出（运行目录 `outputs/sft/`）：`dev_greedy.jsonl`、`dev_greedy_eval.json`，各组 `dev_<arm>.jsonl`、`_eval.json`、`_eval.log`、`_comparison.json`；日志 `logs/dev_eval_local.log`、`logs/dev_gen_*.{out,err}`、`logs/dev_compare_*.out`。
 - `y1` 是 5080 上的 greedy，和 ICE（H100）上的 greedy 不会逐条相同（见"在 ICE 上的发现"）；dev 五组都基于这一份，彼此可比。
 
-**`t07` 换训练种子重训**（用户 2026-11-29 决定，报告不急着写）。目的是检验 GRPO 对 SFT 的差距是否随训练种子稳定；只在 tune 上用 probe 比，dev 不再碰。**种子 1 已完成；种子 2–5 加换采样种子重测的队列 2026-11-30 00:02 由用户启动，正在跑**（用户 2026-11-29 决定，之后 18 h 不用这台电脑）。
-- 脚本 `D:\slm-sql-data\local_run\slm-sql-experiment\run_t07_seeds.ps1`（只在运行目录，没进仓库），日志 `logs/t07_seeds.log`。每个种子：训练参数与 `run_t07_local.ps1` 相同，只加 `--seed N`，**去掉了训练中途的 tune 评估**（没有 `--eval-file`）；训完接 T=1.0 与 `--eval-sampling` 两次 probe，probe 采样种子仍是 6604，可与 SFT、原 `t07_local` 逐题配对。某一步退出码非 0 时队列就停。
-- 输出：`checkpoints/grpo_t07_s<N>_local/`、`outputs/grpo_t07_s<N>_local/probe_tune{,_evalsampling}.jsonl`；日志 `logs/t07_s<N>_local.{out,err}`、`logs/probe_t07_s<N>_local_{t10,evalsampling}.{out,err}`。
-- **种子 1**：15:26–18:10 训练（`Training took` 约 164 min，没有中途评估，约 24 s／步），18:10–18:51 两次 probe，退出码都是 0。结果按文首 probe 的口径算（6 次都打分的 348 条 prompt，2784 个样本，与本机 SFT 逐题配对，按 prompt 重抽 5000 次 bootstrap，95% 区间）：
+**`t07` 换训练种子重训：已完成**（用户 2026-11-29 决定）。目的是检验 GRPO 对 SFT 的差距是否随训练种子稳定；只在 tune 上用 probe 比，dev 不再碰。种子 1 在 2026-11-29 跑完；种子 2–5 加换采样种子重测的队列 2026-11-30 00:02 由用户启动，14:41 写 `queue finished`，22 个步骤退出码都是 0。
+- 六组训练（原 `t07_local` 的种子 6604 与种子 1–5）各 1620 个 micro-batch，`Forward passes dropped for non-finite gradients` 都是 0；种子 1–5 的 `Training took` 是 164.2、164.1、162.4、160.8、161.5 min（没有中途 tune 评估），`All reward functions returned None` 依次 5、4、2、4、1 次；每次 probe 18–21 min。probe 的 `.err` 里没有报错。
+- 脚本 `D:\slm-sql-data\local_run\slm-sql-experiment\run_t07_seeds.ps1`（只在运行目录，没进仓库；默认 `-Seeds "2,3,4,5" -ResampleSeed 6605`），日志 `logs/t07_seeds.log`。每个种子：训练参数与 `run_t07_local.ps1` 相同，只加 `--seed N`，没有 `--eval-file`；训完接 T=1.0 与 `--eval-sampling` 两次 probe，probe 采样种子 6604。队列末尾用 probe 采样种子 6605 给 SFT（`checkpoints/sft_lora/final`）和原 `t07_local` 各重测两次。
+- 输出：`checkpoints/grpo_t07_s<N>_local/`（每组 1.3 GB）、`outputs/grpo_t07_s<N>_local/probe_tune{,_evalsampling}.jsonl`、`outputs/sft/grpo/probe_tune_sft_local{,_evalsampling}_ps6605.jsonl`、`outputs/grpo_t07_local/probe_tune{,_evalsampling}_ps6605.jsonl`；日志 `logs/t07_s<N>_local.{out,err}`、`logs/probe_t07_s<N>_local_{t10,evalsampling}.{out,err}`、`logs/probe_{sft_local,t07_local}_{t10,evalsampling}_ps6605.*`。
+- 计算脚本 `D:\slm-sql-data\local_run\analysis\seeds_all.py`（`D:/MiniConda/python.exe -I <脚本> <运行目录>`，没进仓库；同目录还有 `analyze.py`、`seed1.py`）。口径与文首 probe 相同：20 次 probe 都打分的 348 条 prompt（与原来的 348 条是同一批）、每次 2784 个样本，与本机 SFT（probe 采样种子 6604）逐题配对，按 prompt 重抽 5000 次 bootstrap 的 95% 区间，未做多重比较校正。
 
-  | | T=1.0 每样本修对率 | 对 SFT 的差 | eval-sampling 每样本修对率 | 对 SFT 的差 | 抄原句（T=1.0／eval） |
+  | 训练种子 | T=1.0 每样本修对率 | 对 SFT 的差 | eval-sampling 每样本修对率 | 对 SFT 的差 | 抄原句（T=1.0／eval） |
   |---|---|---|---|---|---|
   | SFT | 5.21%（145） | — | 7.47%（208） | — | 2.95%／3.09% |
-  | `t07_local`（训练种子 6604） | 6.65%（185） | +1.44 pp [+0.36, +2.55] | 8.69%（242） | +1.22 pp [+0.11, +2.37] | 1.44%／1.15% |
-  | `t07_s1_local` | 6.07%（169） | +0.86 pp [−0.18, +1.90] | 8.15%（227） | +0.68 pp [−0.36, +1.69] | 1.47%／1.36% |
+  | 6604（`t07_local`） | 6.65%（185） | +1.44 pp [+0.36, +2.55] | 8.69%（242） | +1.22 pp [+0.18, +2.33] | 1.44%／1.15% |
+  | 1 | 6.07%（169） | +0.86 pp [−0.18, +1.90] | 8.15%（227） | +0.68 pp [−0.32, +1.69] | 1.47%／1.36% |
+  | 2 | 6.47%（180） | +1.26 pp [+0.25, +2.30] | 9.23%（257） | +1.76 pp [+0.65, +2.95] | 1.04%／1.01% |
+  | 3 | 6.03%（168） | +0.83 pp [−0.32, +2.01] | 8.05%（224） | +0.57 pp [−0.54, +1.72] | 1.22%／1.04% |
+  | 4 | 5.39%（150） | +0.18 pp [−0.86, +1.26] | 8.08%（225） | +0.61 pp [−0.47, +1.69] | 1.40%／1.26% |
+  | 5 | 5.57%（155） | +0.36 pp [−0.65, +1.40] | 8.62%（240） | +1.15 pp [+0.00, +2.33] | 1.47%／1.01% |
+  | 六个种子的差：均值（标准差） | | +0.82 pp（0.49） | | +1.00 pp（0.47） | |
+  | 只算种子 1–5 | | +0.70 pp（0.43） | | +0.96 pp（0.51） | |
 
-  种子 1 方向相同、幅度约为原种子的六成，区间跨 0；抄原句率减半在两个种子上一致。已向用户报告。计算脚本 `seed1.py`、`analyze.py` 原在 `$TEMP/probe_analysis/`，2026-11-29 已复制到 `D:\slm-sql-data\local_run\analysis\`（`D:/MiniConda/python.exe -I <脚本> <运行目录>`），没进仓库；算新种子时照 `seed1.py` 改文件名。原 `t07_local` 的训练种子是默认的 6604（`grpo_args.json` 核对过）。
-- **种子 2 被杀**：18:51 由队列启动，20:32 用户要关机，代理用 `taskkill /T /F` 杀掉队列（PID 29548）和训练进程（PID 33264），当时第 241/405 步，没有报错。`train/grpo.py` 用 `save_only_model=True`，检查点里没有 optimizer、调度器与随机数状态，所以不能续训，只能从头重跑。半成品（`checkpoints/killed_grpo_t07_s2_local/`、`logs/killed_t07_s2_local.{out,err}`）已按用户要求于 2026-11-29 删除；`logs/t07_seeds.log` 末尾有一行手动杀掉的记录。
-- **正在跑的队列**：用户 2026-11-30 00:02 在运行目录执行 `powershell -NoProfile -ExecutionPolicy Bypass -File run_t07_seeds.ps1`（无参数），队列 PID 21916（`logs/t07_seeds.pid`），种子 2 训练进程 PID 15892（`logs/t07_seeds_current.pid` 记当前步骤）。脚本 2026-11-29 改过（改前备份 `run_t07_seeds.ps1.bak-20261129`，PowerShell 解析通过）：默认 `-Seeds "2,3,4,5"`、`-ResampleSeed 6605`。种子都跑完（日志 `all seeds finished`）后，用 probe 采样种子 6605 给 SFT（`checkpoints/sft_lora/final`）和原 `t07_local` 各重测 T=1.0 与 `--eval-sampling` 两次，输出 `outputs/sft/grpo/probe_tune_sft_local{,_evalsampling}_ps6605.jsonl`、`outputs/grpo_t07_local/probe_tune{,_evalsampling}_ps6605.jsonl`，日志 `logs/probe_{sft_local,t07_local}_{t10,evalsampling}_ps6605.*`，全部结束写 `queue finished`；`-ResampleSeed 0` 跳过这部分。目的是估计采样噪声，与训练种子间的差异分开。冒烟：SFT、种子 6605、eval-sampling、2 条 prompt，跑通，16 个样本与 6604 的不同，峰值显存 3.6 GiB。
-- 耗时（种子 1 实测）：每个种子训练约 2 h 45 min 加两次 probe 约 41 min；四个种子约 13 h 40 min，重测 4 次约 80 min，全程约 15 h，预计 11-30 约 15:00 写 `queue finished`（种子 2 约 02:50 训完）。
-- **第一个小时的监督（00:02–01:02）**：没有报警。01:02 到第 143/405 步，约 25 s／步，与种子 1 相同；训练进程内存 2.2 GB，显存 10.8–11.0 GB，没有非有限梯度、OOM 或报错。之后按用户要求不再盯。
-- **显示器改接 AMD 核显**（用户 2026-11-30 00:03 前后）：5080 `Disp.A Off`，专用显存 11.6／16 GB（训练 10.2 GB、`dwm` 2.3 GB、Wallpaper Engine 490 MB，后两者是切换前在 5080 上建的，没挪走）；核显输出 4K，Chrome 等在核显上。余量约 4.6 GB，够用；要多留可关 Wallpaper Engine 或在 Windows 显卡设置里把它设成节能。查各适配器占用用性能计数器 `\GPU Process Memory(*)\Dedicated Usage`、`\GPU Adapter Memory(*)\Dedicated Usage`（`nvidia-smi` 在 WDDM 下每进程显存显示 N/A）；本机 5080 的 luid 是 `0x0000e6db`、核显 `0x0001198c`（重启后可能变）。
-- 盯进度：`bash D:/slm-sql-data/local_run/watch_run.sh <run_name> <结束时刻的 epoch 秒>`（后台运行，遇到进程退出、报错行、内存 ≥ 10 GB、15 min 没进度就退出）。**用户要求只盯启动后的第一个小时**，之后不再盯，等用户回来再看日志。队列是用户启动的脱离进程，关掉 Claude Code 不影响。代理可以用 `taskkill` 停掉它（2026-11-29 实测可行）。
-- 跑完后：每个种子按上表口径算对本机 SFT 的配对差，和原 `t07_local`、种子 1 列在一起报给用户（再给各种子差值的均值与标准差）；用 `_ps6605` 的 4 个文件算同一模型两个采样种子之间的差，与训练种子之间的波动对比；结果写进本文件。
+  - 把各种子的修对数按题取平均再与 SFT 配对（按 prompt 重抽）：六个种子 T=1.0 +0.82 pp [+0.01, +1.65]，eval +1.00 pp [+0.19, +1.84]；只用种子 1–5 是 +0.70 pp [−0.11, +1.51] 与 +0.96 pp [+0.15, +1.80]。
+  - **换 probe 采样种子（6605）的重测**：SFT T=1.0 4.63%（129）、eval 7.26%（202）；`t07_local` T=1.0 6.21%（173）、eval 8.62%（240）。同一检查点两个采样种子之差（6605 减 6604）：SFT −0.57 pp [−1.62, +0.43]／−0.22 pp [−1.44, +1.01]，`t07_local` −0.43 pp [−1.58, +0.75]／−0.07 pp [−1.29, +1.15]。采样种子 6605 下 `t07_local` 对 SFT：T=1.0 +1.58 pp [+0.47, +2.73]，eval +1.36 pp [+0.32, +2.37]；两个采样种子合并（每条 16 个样本）：+1.51 pp [+0.72, +2.35] 与 +1.29 pp [+0.56, +2.05]。
+  - 结论（代理的解读，2026-11-30 已向用户报告）：六个训练种子在两种采样下对 SFT 的差都是正的，平均约 +0.8 到 +1.0 pp（SFT 的 5.2%／7.5% 上相对多一成多）；六个差共用同一次 SFT 基线，不算六次独立验证。原种子 6604 在 T=1.0 下是六个里最高的、eval 下第二高；新跑的五个种子平均 +0.70／+0.96 pp，T=1.0 的区间跨 0、eval 的不跨 0。训练种子之间的标准差约 0.5 pp，与同一检查点换采样种子的变动（0.1–0.6 pp）同一量级，也小于单次比较的区间半宽（约 1.1 pp），所以分不出训练种子本身的差异和采样噪声。抄原句率在六个种子上都降到 1.0–1.5%（SFT 约 3%）。
+  - 写报告时注意：dev 用的检查点 `t07_local` 在 tune 上属于偏高的种子，dev 的 +2.12 pp 不代表各种子的平均水平。
+- `train/grpo.py` 用 `save_only_model=True`，检查点里没有 optimizer、调度器与随机数状态，不能续训（种子 2 第一次跑到 241/405 步时因关机被杀，只能从头重跑）。
+- 2026-11-30 18:12 的本机状态：队列进程已退出，5080 空闲（显存 1.3／16 GB，`Disp.A On`，显示器已接回 5080）。查各适配器的显存占用用性能计数器 `\GPU Process Memory(*)\Dedicated Usage`、`\GPU Adapter Memory(*)\Dedicated Usage`（`nvidia-smi` 在 WDDM 下每进程显存显示 N/A）。
+- 本机起长队列的做法：代理写好 `.ps1`，用户自己运行（`powershell -NoProfile -ExecutionPolicy Bypass -File <脚本>`）；盯进度用 `bash D:/slm-sql-data/local_run/watch_run.sh <run_name> <结束时刻的 epoch 秒>`，**只盯启动后的第一个小时**（用户要求）。代理可以用 `taskkill /T /F` 停掉队列（2026-11-29 实测可行）。
 
 **下个会话的任务：**
-1. **队列已在跑（第一个小时已盯完，不用再盯）**。用户回来后先看 `logs/t07_seeds.log` 有没有 `queue finished`，没有就看停在哪一步、`logs/<步骤名>.err` 的结尾；各种子的 `logs/t07_s<N>_local.out` 里查 `Forward passes dropped` 的个数。算完向用户报表，再和用户定怎么写报告（用户说不急）。
-2. **ICE 的两个作业**（7406891 `default_v2`、7406892 `t07_v2`）：用户 2026-11-29 决定先不取消。15:20 前后连试 3 次 `Connection timed out`（可能 VPN 没连）。下次能连上就用 `sacct` 看一眼；如果开始跑了，向用户报告，问要不要取消。
+1. **和用户定怎么写报告**（用户说不急）：本机实验都已跑完，数字在文首各表与上面的种子表里。
+2. **ICE 的两个作业**（7406891 `default_v2`、7406892 `t07_v2`）：用户 2026-11-29 决定先不取消。2026-11-29 15:20 前后连试 3 次、2026-11-30 18:15 试 1 次，都是 `Connection timed out`（可能 VPN 没连），状态仍未知。下次能连上就用 `sacct` 看一眼；如果开始跑了，向用户报告，问要不要取消。
 
 NaN 的根因还没找到，见"NaN 梯度"一节。本机两组各 1620 个 micro-batch，一个都没有丢弃。
 
@@ -84,7 +90,7 @@ NaN 的根因还没找到，见"NaN 梯度"一节。本机两组各 1620 个 mic
 - **greedy 修复在 `grpo` 分支上做，`y1` 在 `grpo` 分支里重跑**（用户 2026-11-27 决定）。还没告诉组里，也没进 `main`。重跑后 GRPO 的训练数据与 Feiyang 现有 SFT 数据（在采样得到的错句上建的）不是同一批原句。
 - **实验在 ICE 上跑，GPU 用 H100 或 H200**（用户 2026-11-27 决定）：`-p ice-gpu --gres=gpu:1 -C HX00`。本机 5080 原定只做冒烟；2026-11-28 ICE 停摆后，用户决定默认组在本机也跑一遍作后备（见"本机后备运行"）。
 - **选检查点与 dev**（用户 2026-11-29 决定）：tune 评测在本机跑；先不加超参数组；dev 用 `t07_local`（依据 tune probe），全套五组（`y1`、`fresh`、`oracle_base`、`oracle_sft`、`oracle_grpo_t07_local`）在本机跑一次。dev 已跑完，不再重跑。
-- **`t07` 换训练种子重训**（用户 2026-11-29 决定）：种子 1–5（种子 1 已完成；种子 2 被杀后与 3、4、5 一起在本机连夜跑，队列末尾加 SFT 与原 `t07_local` 换 probe 采样种子 6605 的重测，用户 2026-11-29 决定），只改 `--seed`，只在 tune 上用 probe 比；训练中途不做 tune 评估（代理的选择，用户没有反对）。
+- **`t07` 换训练种子重训**（用户 2026-11-29 决定）：种子 1–5，只改 `--seed`，只在 tune 上用 probe 比；训练中途不做 tune 评估（代理的选择，用户没有反对）；队列末尾加 SFT 与原 `t07_local` 换 probe 采样种子 6605 的重测。2026-11-30 全部跑完，结果见文首的种子表。
 - **这个课程项目不建 `logic-and-troubleshooting.md` 和 `interview-prep.md`**（用户 2026-11-27 决定），不再询问；状态只靠本文件。
 
 ## 当前状态
