@@ -1,0 +1,8 @@
+Compared questions: 1532
+Fixed after repair: 58/943
+Repair success rate: 6.15%
+Original execution accuracy: 38.45%
+Repaired execution accuracy: 42.23%
+Either-correct execution accuracy: 42.23%
+Regressions: 0
+Saved comparison to: outputs\sft\dev_oracle_base_comparison.json

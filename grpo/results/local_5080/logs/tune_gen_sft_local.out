@@ -1,0 +1,8 @@
+Mode: oracle_repair
+Target examples: 483
+Already saved: 0
+Remaining: 483
+Passed through (already correct): 125
+Loading checkpoints/sft_lora/final on cuda...
+LoRA adapter on base model cycloneboy/SLM-SQL-0.5B
+Peak GPU memory allocated: 3.9 GiB

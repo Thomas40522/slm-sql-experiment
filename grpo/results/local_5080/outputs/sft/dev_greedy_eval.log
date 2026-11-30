@@ -1,0 +1,7 @@
+Evaluating 1534 questions with 32 worker(s).
+Evaluating:   0%|          | 0/1534 [00:00<?, ?query/s]Evaluating:  25%|██▍       | 380/1534 [00:05<00:15, 72.83query/s, correct=95, error=126, wrong=157]Evaluating:  44%|████▍     | 679/1534 [00:20<00:11, 72.83query/s, correct=245, error=182, wrong=250]Evaluating:  44%|████▍     | 680/1534 [00:20<00:28, 30.39query/s, correct=245, error=182, wrong=250]Evaluating:  71%|███████   | 1084/1534 [00:25<00:10, 44.14query/s, correct=420, error=257, wrong=404]                                                                                                     Skipping ID=518: reference_timeout (interrupted)
+Evaluating: 100%|█████████▉| 1532/1534 [00:39<00:00, 44.14query/s, correct=589, error=386, wrong=554]Evaluating: 100%|█████████▉| 1533/1534 [00:39<00:00, 37.09query/s, correct=589, error=386, wrong=554]                                                                                                     Skipping ID=701: reference_timeout (interrupted)
+Evaluating: 100%|█████████▉| 1533/1534 [00:49<00:00, 37.09query/s, correct=589, error=386, wrong=554]Evaluating: 100%|██████████| 1534/1534 [00:49<00:00, 31.15query/s, correct=589, error=386, wrong=554]
+
+Execution accuracy: 589/1532 = 38.45%
+Saved evaluation to: outputs\sft\dev_greedy_eval.json

@@ -1,0 +1,6 @@
+Evaluating 1532 questions with 32 worker(s).
+Evaluating:   0%|          | 0/1532 [00:00<?, ?query/s]Evaluating:  10%|█         | 156/1532 [00:05<00:44, 31.13query/s, correct=155, error=0, wrong=0]Evaluating:  54%|█████▍    | 824/1532 [00:10<00:07, 91.16query/s, correct=612, error=119, wrong=92]Evaluating:  84%|████████▎ | 1280/1532 [00:25<00:05, 46.22query/s, correct=691, error=270, wrong=318]Evaluating: 100%|█████████▉| 1530/1532 [00:37<00:00, 34.84query/s, correct=718, error=385, wrong=426]Evaluating: 100%|█████████▉| 1530/1532 [00:50<00:00, 34.84query/s, correct=718, error=385, wrong=427]Evaluating: 100%|█████████▉| 1531/1532 [00:50<00:00, 20.64query/s, correct=718, error=385, wrong=427]Evaluating: 100%|██████████| 1532/1532 [00:54<00:00, 28.24query/s, correct=718, error=385, wrong=427]
+
+Execution accuracy: 718/1532 = 46.87%
+Saved evaluation to: outputs\sft\dev_oracle_grpo_t07_local_eval.json
+This is a subset score, not full-development-set accuracy.

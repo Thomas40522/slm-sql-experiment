@@ -1,0 +1,13 @@
+2026-11-29T13:18:28-05:00 generate sft_local: start
+2026-11-29T13:21:27-05:00 generate sft_local: done
+2026-11-29T13:21:27-05:00 generate grpo_default_local: start
+2026-11-29T13:24:24-05:00 generate grpo_default_local: done
+2026-11-29T13:24:24-05:00 generate grpo_t07_local: start
+2026-11-29T13:27:22-05:00 generate grpo_t07_local: done
+2026-11-29T13:27:22-05:00 score sft_local: start
+2026-11-29T13:28:00-05:00 score sft_local: done
+2026-11-29T13:28:00-05:00 score grpo_default_local: start
+2026-11-29T13:28:58-05:00 score grpo_default_local: done
+2026-11-29T13:28:58-05:00 score grpo_t07_local: start
+2026-11-29T13:29:31-05:00 score grpo_t07_local: done
+2026-11-29T13:29:31-05:00 all done

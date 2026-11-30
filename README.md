@@ -112,7 +112,11 @@ retrained with seeds 1-5, and a second sampling seed (6605) for SFT and
 `t07_local`, with the training and probe logs of the seed runs.
 `python grpo/analysis/seeds_all.py grpo/results/local_5080` prints the fix
 rate of each seed and its paired difference from SFT; `analyze.py` does the
-same for the first six probes. Checkpoints are not in the repository.
+same for the first six probes. The same directory has the final dev
+evaluation (`outputs/sft/dev_*`: greedy `y1`, `fresh`, `oracle_base`,
+`oracle_sft`, `oracle_grpo_t07_local`) and the local tune evaluation
+(`outputs/sft/tune_*`); the counts are in the `summary` of each
+`*_comparison.json`. Checkpoints are not in the repository.
 
 On a 16 GB Windows GPU (tested on an RTX 5080), add `--cuda-memory-fraction 0.8
 --generation-chunk 16 --sdpa-repeat-kv` to `train.grpo` and

@@ -1,0 +1,7 @@
+Mode: oracle_repair
+Target examples: 1532
+Already saved: 0
+Remaining: 1532
+Passed through (already correct): 589
+Loading cycloneboy/SLM-SQL-0.5B on cuda...
+Peak GPU memory allocated: 5.2 GiB

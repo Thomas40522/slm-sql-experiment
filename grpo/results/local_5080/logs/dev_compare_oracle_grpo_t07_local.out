@@ -1,0 +1,8 @@
+Compared questions: 1532
+Fixed after repair: 129/943
+Repair success rate: 13.68%
+Original execution accuracy: 38.45%
+Repaired execution accuracy: 46.87%
+Either-correct execution accuracy: 46.87%
+Regressions: 0
+Saved comparison to: outputs\sft\dev_oracle_grpo_t07_local_comparison.json

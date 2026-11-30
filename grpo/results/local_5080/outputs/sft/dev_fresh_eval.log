@@ -1,0 +1,6 @@
+Evaluating 1532 questions with 32 worker(s).
+Evaluating:   0%|          | 0/1532 [00:00<?, ?query/s]Evaluating:  25%|██▍       | 377/1532 [00:05<00:15, 73.63query/s, correct=91, error=129, wrong=156]Evaluating:  44%|████▍     | 678/1532 [00:20<00:11, 73.63query/s, correct=235, error=203, wrong=239]Evaluating:  44%|████▍     | 679/1532 [00:20<00:28, 30.44query/s, correct=235, error=203, wrong=239]Evaluating:  72%|███████▏  | 1099/1532 [00:25<00:09, 45.20query/s, correct=406, error=302, wrong=389]Evaluating: 100%|█████████▉| 1531/1532 [00:31<00:00, 54.03query/s, correct=540, error=452, wrong=536]Evaluating: 100%|██████████| 1532/1532 [00:44<00:00, 34.15query/s, correct=540, error=452, wrong=537]
+
+Execution accuracy: 540/1532 = 35.25%
+Saved evaluation to: outputs\sft\dev_fresh_eval.json
+This is a subset score, not full-development-set accuracy.

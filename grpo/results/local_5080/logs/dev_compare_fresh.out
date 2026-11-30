@@ -1,0 +1,8 @@
+Compared questions: 1532
+Fixed after repair: 112/943
+Repair success rate: 11.88%
+Original execution accuracy: 38.45%
+Repaired execution accuracy: 35.25%
+Either-correct execution accuracy: 45.76%
+Regressions: 161
+Saved comparison to: outputs\sft\dev_fresh_comparison.json

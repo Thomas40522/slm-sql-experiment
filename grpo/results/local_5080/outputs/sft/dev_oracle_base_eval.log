@@ -1,0 +1,6 @@
+Evaluating 1532 questions with 32 worker(s).
+Evaluating:   0%|          | 0/1532 [00:00<?, ?query/s]Evaluating:  10%|█         | 158/1532 [00:05<00:44, 30.61query/s, correct=157, error=0, wrong=0]Evaluating:  52%|█████▏    | 797/1532 [00:10<00:08, 87.01query/s, correct=594, error=97, wrong=104]Evaluating:  81%|████████  | 1236/1532 [00:23<00:05, 49.64query/s, correct=631, error=245, wrong=358]Evaluating: 100%|██████████| 1532/1532 [00:27<00:00, 55.45query/s, correct=647, error=376, wrong=508]
+
+Execution accuracy: 647/1532 = 42.23%
+Saved evaluation to: outputs\sft\dev_oracle_base_eval.json
+This is a subset score, not full-development-set accuracy.

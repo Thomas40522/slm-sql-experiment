@@ -1,0 +1,14 @@
+{
+  "mode": "oracle_repair",
+  "model": "cycloneboy/SLM-SQL-0.5B",
+  "predictions_sha256": "494c0b69ce488c50b2d7825d455f82a8279b755cb1585181c6cbefc0fa14a7bf",
+  "evaluation_sha256": "ec97d2c2094d8ee87e8dc47389a95ad913bd32d54743246e03b9bec637ba4991",
+  "seed": 6604,
+  "temperature": 0.7,
+  "top_p": 0.95,
+  "max_new_tokens": 1024,
+  "prompt_version": "oracle-repair-v1",
+  "batch_size": 16,
+  "generation_version": "batched-v2",
+  "model_revision": "17386d1ded273a9d8556515177d6dd583417178e"
+}

@@ -1,0 +1,8 @@
+Mode: oracle_repair
+Target examples: 1532
+Already saved: 0
+Remaining: 1532
+Passed through (already correct): 589
+Loading checkpoints/grpo_t07_local/final on cuda...
+LoRA adapter on base model checkpoints/grpo_t07_local/init_merged
+Peak GPU memory allocated: 5.2 GiB

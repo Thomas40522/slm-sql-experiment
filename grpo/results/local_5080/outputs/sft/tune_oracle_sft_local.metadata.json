@@ -1,0 +1,14 @@
+{
+  "mode": "oracle_repair",
+  "model": "checkpoints/sft_lora/final",
+  "predictions_sha256": "8a419a18a7c1111da04e5c56bed7435c35d551a5f032580f75e0271f5284c730",
+  "evaluation_sha256": "0af6944ea9c7067547f8e4d11f146070d77dc98881e2735be011f98dd1e029d1",
+  "seed": 6604,
+  "temperature": 0.7,
+  "top_p": 0.95,
+  "max_new_tokens": 1024,
+  "prompt_version": "oracle-repair-v1",
+  "batch_size": 16,
+  "generation_version": "batched-v2",
+  "model_revision": "17386d1ded273a9d8556515177d6dd583417178e"
+}

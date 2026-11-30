@@ -1,0 +1,6 @@
+Evaluating 483 questions with 32 worker(s).
+Evaluating:   0%|          | 0/483 [00:00<?, ?query/s]Evaluating:  82%|████████▏ | 394/483 [00:05<00:01, 74.01query/s, correct=124, error=176, wrong=93]Evaluating:  94%|█████████▎| 452/483 [00:20<00:00, 74.01query/s, correct=145, error=185, wrong=122]Evaluating:  94%|█████████▍| 453/483 [00:20<00:01, 17.74query/s, correct=145, error=185, wrong=122]Evaluating:  98%|█████████▊| 473/483 [00:25<00:00, 13.75query/s, correct=145, error=189, wrong=138]Evaluating: 100%|██████████| 483/483 [00:36<00:00, 13.06query/s, correct=147, error=191, wrong=144]
+
+Execution accuracy: 147/483 = 30.43%
+Saved evaluation to: outputs\sft\tune_oracle_sft_local_eval.json
+This is a subset score, not full-development-set accuracy.

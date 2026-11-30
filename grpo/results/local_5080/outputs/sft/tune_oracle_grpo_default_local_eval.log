@@ -1,0 +1,6 @@
+Evaluating 483 questions with 32 worker(s).
+Evaluating:   0%|          | 0/483 [00:00<?, ?query/s]Evaluating:  82%|████████▏ | 395/483 [00:07<00:01, 51.29query/s, correct=133, error=162, wrong=99]Evaluating:  93%|█████████▎| 447/483 [00:20<00:00, 51.29query/s, correct=152, error=166, wrong=129]Evaluating:  93%|█████████▎| 448/483 [00:20<00:01, 18.58query/s, correct=152, error=166, wrong=129]Evaluating:  98%|█████████▊| 473/483 [00:25<00:00, 14.52query/s, correct=153, error=171, wrong=148]Evaluating: 100%|█████████▉| 481/483 [00:40<00:00, 14.52query/s, correct=155, error=172, wrong=153]Evaluating: 100%|█████████▉| 482/483 [00:48<00:00,  5.32query/s, correct=155, error=172, wrong=153]Evaluating: 100%|██████████| 483/483 [00:57<00:00,  8.41query/s, correct=155, error=172, wrong=153]
+
+Execution accuracy: 155/483 = 32.09%
+Saved evaluation to: outputs\sft\tune_oracle_grpo_default_local_eval.json
+This is a subset score, not full-development-set accuracy.

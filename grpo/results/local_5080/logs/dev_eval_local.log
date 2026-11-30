@@ -1,0 +1,18 @@
+2026-11-29T13:50:55-05:00 dev y1 greedy: start
+2026-11-29T14:19:03-05:00 dev y1 greedy: done; scoring
+
+Execution accuracy: 589/1532 = 38.45%
+Saved evaluation to: outputs\sft\dev_greedy_eval.json
+2026-11-29T14:19:52-05:00 dev fresh: generate
+2026-11-29T14:46:09-05:00 dev fresh: score
+2026-11-29T14:46:55-05:00 dev fresh: done
+2026-11-29T14:46:55-05:00 dev oracle_base: generate
+2026-11-29T15:03:42-05:00 dev oracle_base: score
+2026-11-29T15:04:10-05:00 dev oracle_base: done
+2026-11-29T15:04:10-05:00 dev oracle_sft: generate
+2026-11-29T15:10:05-05:00 dev oracle_sft: score
+2026-11-29T15:10:55-05:00 dev oracle_sft: done
+2026-11-29T15:10:55-05:00 dev oracle_grpo_t07_local: generate
+2026-11-29T15:17:21-05:00 dev oracle_grpo_t07_local: score
+2026-11-29T15:18:16-05:00 dev oracle_grpo_t07_local: done
+2026-11-29T15:18:16-05:00 all done
