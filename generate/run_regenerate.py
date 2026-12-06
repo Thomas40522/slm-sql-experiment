@@ -212,13 +212,50 @@ code block. Do not include multiple alternatives.
 """
 
 
+def make_r1_prompt(original_prompt, previous_sql, feedback):
+    """R1: explain the previous SQL clause by clause before repairing it."""
+    sql_text = previous_sql or "(No SQL was extracted from the previous response.)"
+
+    return f"""{original_prompt}
+
+Previous SQL:
+```sql
+{sql_text}
+```
+
+Execution feedback:
+{feedback}
+
+First, explain the previous SQL clause by clause in plain words:
+1. Tables: which tables it reads.
+2. Joins: how the tables are joined, and on which columns.
+3. Filters: which conditions it applies in WHERE and HAVING.
+4. Grouping and aggregation: what it groups by and what it counts, sums or averages.
+5. Output: which columns it returns, in what order, and how many rows.
+
+Then compare this explanation with the question and the evidence. List every
+place where the SQL does not do what the question asks.
+
+Finally, try again using this explanation and the feedback. Return one final
+SQLite query inside a single SQL code block at the end. Do not include multiple
+alternatives.
+"""
+
+
+PROMPT_VERSIONS = {
+    "fresh": "fresh-repair-v2",
+    "repair": "fresh-repair-v2",
+    "r1": "r1-explain-v1",
+}
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Run Fresh or error-cued Repair using saved evaluation feedback."
     )
     parser.add_argument(
         "--mode",
-        choices=["fresh", "repair"],
+        choices=["fresh", "repair", "r1"],
         required=True,
     )
     parser.add_argument("--predictions", type=Path, required=True)
@@ -319,6 +356,13 @@ def main():
             result.get("status", ""),
             result.get("error"),
         )
+        if args.mode == "r1":
+            return make_r1_prompt(
+                original_prompt,
+                previous_sql,
+                feedback,
+            )
+
         return make_repair_prompt(
             original_prompt,
             previous_sql,
@@ -347,7 +391,7 @@ def main():
         "temperature": args.temperature,
         "top_p": args.top_p,
         "max_new_tokens": MAX_NEW_TOKENS,
-        "prompt_version": "fresh-repair-v2",
+        "prompt_version": PROMPT_VERSIONS[args.mode],
         "batch_size": args.batch_size,
         "generation_version": "batched-v1",
     }
