@@ -11,6 +11,7 @@ ARMS = {
     "R5 force": "r5_force",
     "R5 verdict": "r5_verdict",
     "R5 oracle": "r5_oracle",
+    "R5 control": "r5_control",
 }
 
 
@@ -64,3 +65,5 @@ compare("R5 force", "R0")
 compare("R5 force", "Fresh")
 compare("R1", "R0")
 compare("R5 oracle", "Fresh")
+compare("R5 control", "Fresh")
+compare("R5 control", "R5 force")
